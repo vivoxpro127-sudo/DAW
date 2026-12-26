@@ -2,7 +2,7 @@
 
 Every line of the [checklist](../stage-1/1-current-abilities.md) now has a working match in the Windows program. Nothing was removed.
 
-**How it was checked.** 28 automatic tests, run both as Linux and as Windows code, plus the Windows program itself, used by mouse and keyboard in Wine (software that runs Windows programs on Linux). **It has not yet run on a real Windows computer or a real sound card.**
+**How it was checked.** 28 automatic tests, run both as Linux and as Windows code, plus the Windows program itself, used by mouse and keyboard in Wine (software that runs Windows programs on Linux). **Version 0.2.1 starts and plays on the owner's Windows 11 computer.** Which kind of sound output it used there, and the listening list below, are still to be confirmed.
 
 **First try on Windows 11: version 0.2.0 did not start** ("The procedure entry point TaskDialogIndirect could not be located"). Windows holds two versions of one of its libraries, and the program must say which it needs. Microsoft's build tools add that note; the Linux build left it out, and Wine does not mind. Version 0.2.1 has the note. All its other Windows functions were then checked against Microsoft's own lists, and none is missing. That check now runs with every build.
 
@@ -56,8 +56,7 @@ Every line of the [checklist](../stage-1/1-current-abilities.md) now has a worki
 
 ## Not finished or not proven
 
-- **Sole use has never been tried with real sound.** Wine lacks it. The program correctly refused and said why.
-- **No real low-delay driver has been tried**, only a pretend one that records what it is sent.
+- **Only one of the two ways to play may have been proven.** The program played on the owner's computer, through either sole use or a real low-delay driver; which one is not yet known. Here, sole use could not be tested (Wine lacks it), and the low-delay path was tested with a pretend driver.
 - **The full mix has not been compared with a song you saved** from the web page. That needs the ZIP below.
 - **Building with Microsoft's own tools is untried.** The supplied program was built on Linux. The makers of JUCE officially support only Microsoft's tools, so a lightly adjusted private copy was used.
 - **The supplied program draws its window without the graphics card.** The other way could not be tested here. It looks the same, but may feel less smooth on a very large screen. A program built with Microsoft's tools uses the graphics card.
