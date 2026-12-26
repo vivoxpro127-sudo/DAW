@@ -12,6 +12,8 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 - **Stage 2 (move it over): delivered, waiting for approval.** Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that: the owner reports that it starts and plays on their computer (26 December 2026). It plays in sole-use mode through the BT-W6 dongle at 48,000, 40 ms delay. Not yet known: the results of the listening list. Results, known differences and what is unproven: `docs/stage-2/1-results.md`. Do not start stage 3 without the owner's approval.
 - **Next, when the owner sends things:** compare the full mix with the song saved from the web page, by subtraction; point the supplied song at the owner's WAVs; act on what the owner heard on a real sound card.
 - **Then stage 3 (stems)**, as described in the brief and `docs/stage-1/3-design-and-risks.md`.
+  - **Highlighter is only an example** (owner, 26 December 2026). Dropping in a ZIP of any song, in any style, must fill the program with the same kinds of content. Today a ZIP works only if it holds a song file or a MIDI file; other WAVs in it are ignored. The program also assumes four beats in a bar and one speed for display. Stage 3 must lift both limits.
+  - Proposed, waiting for the owner's answer: real stems first; measure each stem's quality (leaks, and stems added together against the original mix); no splitter inside the program in stage 3, only the slot for one. The best ready-made splitters work at 44,100 only, which clashes with the rate rule for 48,000 songs.
 
 ## Rules that must never be broken
 
