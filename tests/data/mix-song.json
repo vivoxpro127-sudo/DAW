@@ -1,0 +1,10 @@
+{
+  "id": "highlighter", "title": "Test song", "bpm": 131, "seconds": 8, "sections": [[0, "One"], [2, "Two"]],
+  "tracks": [
+    { "id": "a", "name": "Drums", "role": "drums", "sound": "drums-pop", "vol": 3, "pump": 0, "space": 0.08, "bright": 0, "notes": "drums" },
+    { "id": "b", "name": "Bass", "role": "bass", "sound": "bass-round", "vol": 1, "pump": 8, "space": 0, "bright": 0.35, "notes": "bass" },
+    { "id": "c", "name": "Synth", "role": "synth", "sound": "syn-bright", "vol": -2, "pump": 6, "space": 0.18, "bright": -0.4, "notes": "chords" },
+    { "id": "d", "name": "Guitar", "role": "guitar", "sound": "gtr-clean", "vol": -4, "pump": 3, "space": 0.6, "bright": 0.2, "notes": "line" },
+    { "id": "e", "name": "Vocals", "role": "voice", "audio": "recording.wav", "vol": 4, "pump": 0, "space": 0.12, "bright": 0 }
+  ]
+}

@@ -53,8 +53,18 @@ Pump::Pump(const std::vector<Note>& drums, double bpm, Rate rate) {
     std::sort(hits.begin(), hits.end());
 }
 
+Pump Pump::likeTheBrowser(Samples curve, double perSecond, Rate rate) { Pump p; p.browserCurve = std::move(curve); p.browserStep = perSecond / rate.perSecond; return p; }
+
 void Pump::fill(int64_t from, float* out, int n) const {
     std::fill(out, out + n, 0.f);
+    if (!browserCurve.empty()) {
+        for (int i = 0; i < n; i++) {
+            const double at = (double) (from + i) * browserStep; if (at < 0 || at >= (double) browserCurve.size()) continue;
+            const size_t j = (size_t) at, k = std::min(j + 1, browserCurve.size() - 1);
+            out[i] = (float) ((1 - (at - (double) j)) * browserCurve[j] + (at - (double) j) * browserCurve[k]);
+        }
+        return;
+    }
     for (auto h = std::lower_bound(hits.begin(), hits.end(), from - length); h != hits.end() && *h - rise < from + n; ++h) {
         const int64_t start = *h - rise, a = std::max(from, start), b = std::min(from + n, *h + length);
         for (int64_t i = a; i < b; i++) out[i - from] = std::max(out[i - from], shape[(size_t) (i - start)]);

@@ -16,9 +16,10 @@ class Pump {
 public:
     Pump() = default;
     Pump(const std::vector<Note>& drums, double bpm, Rate);
+    static Pump likeTheBrowser(Samples curve, double curvePerSecond, Rate);     // only for comparing with the original
     void fill(int64_t from, float* out, int n) const;      // values for n samples starting at sample "from"
 private:
-    std::vector<int64_t> hits; int rise = 48, length = 0; std::vector<float> shape;     // shape[0] is "rise" samples before the hit
+    std::vector<int64_t> hits; int rise = 48, length = 0; std::vector<float> shape, browserCurve; double browserStep = 0;     // shape[0] is "rise" samples before the hit
 };
 
 } // namespace wb

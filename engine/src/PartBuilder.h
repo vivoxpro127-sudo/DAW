@@ -9,6 +9,7 @@ constexpr double kPartLoudness = -23;       // every part comes out equally loud
 struct PartAudio {
     Samples left, right;                    // right is empty for one-channel sounds
     double rate = kReferenceRate;
+    Origin origin = Origin::calculated;
     double loudnessBefore = -70;            // measured before levelling
     int length() const { return (int) left.size(); }
     const float* channel(int c) const { return c && !right.empty() ? right.data() : left.data(); }

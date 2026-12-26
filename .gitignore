@@ -6,3 +6,4 @@
 *.wav
 *.flac
 *.mid
+!/tests/data/*.wav

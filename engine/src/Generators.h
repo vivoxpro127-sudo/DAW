@@ -17,7 +17,7 @@ class NoteGenerator {
 public:
     virtual ~NoteGenerator() = default;
     virtual void add(const Canvas&, const NoteEvent&, Random&) = 0;       // adds one note to the canvas
-    virtual bool usesRecordings() const { return false; }                 // for the "fully procedural" check
+    virtual Origin origin() const { return Origin::calculated; }
 };
 
 std::unique_ptr<NoteGenerator> makeGenerator(const Recipe&, Rate, Placement);

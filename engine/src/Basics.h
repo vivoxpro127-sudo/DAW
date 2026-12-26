@@ -46,6 +46,9 @@ private:
     uint32_t state;
 };
 
+// Where a sound comes from. Used to check that a finished project holds no recordings.
+enum class Origin { calculated, recording, unknown };
+
 // Set while parts are built in the background, so an outdated build can stop early.
 struct BuildControl {
     std::atomic<bool> cancelled { false };
