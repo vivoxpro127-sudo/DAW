@@ -9,7 +9,7 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 ## Where we are
 
 - **Stage 1 (study and plan): approved** ("Approve with suggestions": every suggested default is now a decision).
-- **Stage 2 (move it over): delivered, waiting for approval.** Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that: the owner reports that it starts and plays on their computer (26 December 2026). Not yet known: which sound output they used, and the results of the listening list. Results, known differences and what is unproven: `docs/stage-2/1-results.md`. Do not start stage 3 without the owner's approval.
+- **Stage 2 (move it over): delivered, waiting for approval.** Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that: the owner reports that it starts and plays on their computer (26 December 2026). It plays in sole-use mode through the BT-W6 dongle at 48,000, 40 ms delay. Not yet known: the results of the listening list. Results, known differences and what is unproven: `docs/stage-2/1-results.md`. Do not start stage 3 without the owner's approval.
 - **Next, when the owner sends things:** compare the full mix with the song saved from the web page, by subtraction; point the supplied song at the owner's WAVs; act on what the owner heard on a real sound card.
 - **Then stage 3 (stems)**, as described in the brief and `docs/stage-1/3-design-and-risks.md`.
 
@@ -55,7 +55,7 @@ All approved by the owner with "Approve with suggestions". The faults are descri
 
 The owner's computer: Windows 11 laptop, Intel N150 (a low-power processor), 16 GB memory, built-in Intel graphics. Keep every later stage light on the processor. Sound: Realtek High Definition Audio built in, but the owner listens only through Bluetooth headphones (aptX Lossless) on a Creative BT-W6 USB dongle. The program cannot see the Bluetooth link, which may compress the sound or change its rate, and adds delay.
 
-Still wanted from the owner: what "Now playing at" says in Sound output for each device, the listening list, the ZIP saved from the web page (confirms in their own browser what was measured here), access for the Claude GitHub App so work can be pushed.
+Still wanted from the owner: the listening list, access for the Claude GitHub App so work can be pushed.
 
 ## How the code is laid out
 

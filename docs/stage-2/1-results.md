@@ -2,7 +2,7 @@
 
 Every line of the [checklist](../stage-1/1-current-abilities.md) now has a working match in the Windows program. Nothing was removed.
 
-**How it was checked.** 28 automatic tests, run both as Linux and as Windows code, plus the Windows program itself, used by mouse and keyboard in Wine (software that runs Windows programs on Linux). **Version 0.2.1 starts and plays on the owner's Windows 11 computer.** Which kind of sound output it used there, and the listening list below, are still to be confirmed.
+**How it was checked.** 28 automatic tests, run both as Linux and as Windows code, plus the Windows program itself, used by mouse and keyboard in Wine (software that runs Windows programs on Linux). **Version 0.2.1 starts and plays on the owner's Windows 11 computer.** It played in sole-use mode. The listening list below is still to be confirmed.
 
 **First try on Windows 11: version 0.2.0 did not start** ("The procedure entry point TaskDialogIndirect could not be located"). Windows holds two versions of one of its libraries, and the program must say which it needs. Microsoft's build tools add that note; the Linux build left it out, and Wine does not mind. Version 0.2.1 has the note. All its other Windows functions were then checked against Microsoft's own lists, and none is missing. That check now runs with every build.
 
@@ -17,7 +17,7 @@ Every line of the [checklist](../stage-1/1-current-abilities.md) now has a worki
 | Group | Result |
 |---|---|
 | A. Songs | Works. A5 with real dragging from Windows' file window is for you to check; the same steps were tested by opening files with the program |
-| B. Playing | Works through a pretend low-delay driver. Sole use cannot be tested here (see below) |
+| B. Playing | Works: in sole-use mode on the owner's computer, and through a pretend low-delay driver here |
 | C. Parts | Works. "Megabytes loaded" (C10) has no counterpart, because nothing is downloaded |
 | D. Note editor | Works |
 | E. Keyboard and mouse | Works |
@@ -68,7 +68,7 @@ The web page's finished song also starts 0.012 seconds late, which is the approv
 
 ## Not finished or not proven
 
-- **Only one of the two ways to play may have been proven.** The program played on the owner's computer, through either sole use or a real low-delay driver; which one is not yet known. Here, sole use could not be tested (Wine lacks it), and the low-delay path was tested with a pretend driver.
+- **No real low-delay driver has been tried**, only a pretend one. Sole use is proven: the owner's Windows 11 laptop played through it to a Creative BT-W6 Bluetooth dongle, at 48,000 with 40 thousandths of a second delay.
 - **The full mix has not been compared with a song saved in your own browser**, only with one saved by the same web page in Chromium here.
 - **Building with Microsoft's own tools is untried.** The supplied program was built on Linux. The makers of JUCE officially support only Microsoft's tools, so a lightly adjusted private copy was used.
 - **The supplied program draws its window without the graphics card.** The other way could not be tested here. It looks the same, but may feel less smooth on a very large screen. A program built with Microsoft's tools uses the graphics card.
@@ -99,7 +99,5 @@ Nothing was bought.
 
 ## Needed from you
 
-1. What "Now playing at" says under Sound output, for each sound output you use.
-2. How the listening list went.
-3. The ZIP saved from the web page, with all four boxes ticked.
-4. GitHub access for the Claude app, so the work is stored safely.
+1. How the listening list went.
+2. GitHub access for the Claude app, so the work is stored safely.
