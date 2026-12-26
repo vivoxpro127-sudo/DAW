@@ -15,7 +15,7 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 
 ## Rules that must never be broken
 
-1. WAV only. Never convert audio from or to another format.
+1. No lossy audio, ever: no MP3 and the like, in or out. Turning FLAC into WAV and back is allowed, because nothing is lost (the owner's correction, 26 December 2026; before that, WAV only). Prove it with the fingerprint inside the FLAC, and never change the rate on the way. The program itself still opens and saves WAV only.
 2. Never change a sample rate anywhere, even inside a feature. No playing faster or slower to change pitch. No higher rate inside effects.
 3. One rate per project, taken from its first WAV. Refuse others and say why.
 4. Play only through Windows exclusive mode or ASIO, at the project's rate. Never fall back.
@@ -53,7 +53,9 @@ All approved by the owner with "Approve with suggestions". The faults are descri
 | C1 to C9, F1 to F11 | Fixed as suggested |
 | Not in stage 2 | Left/right position, light/dark switch, renaming or adding parts, editing sections or speed, copy and paste, select all |
 
-Still wanted from the owner: vocals and original band as WAV, a ZIP saved from the web page with Highlighter unchanged and all four boxes ticked, details of the computer and sound card, access for the Claude GitHub App so work can be pushed.
+The owner's computer: Windows 11 laptop, Intel N150 (a low-power processor), 16 GB memory, built-in Intel graphics. Keep every later stage light on the processor. Sound: Realtek High Definition Audio built in, but the owner listens only through Bluetooth headphones (aptX Lossless) on a Creative BT-W6 USB dongle. The program cannot see the Bluetooth link, which may compress the sound or change its rate, and adds delay.
+
+Still wanted from the owner: what "Now playing at" says in Sound output for each device, the listening list, the ZIP saved from the web page (confirms in their own browser what was measured here), access for the Claude GitHub App so work can be pushed.
 
 ## How the code is laid out
 
@@ -68,7 +70,7 @@ Still wanted from the owner: vocals and original band as WAV, a ZIP saved from t
 
 ## The original files
 
-Not stored here, because this repository is public and they contain the owner's song. Ask the owner for `Song_workbench.zip`. Never edit the originals, and do not use or convert the two `.flac` files. SHA-256 fingerprints:
+Not stored here, because this repository is public and they contain the owner's song. Ask the owner for `Song_workbench.zip`. Never edit the originals. The two `.flac` files (vocals 24-bit, original band 16-bit, both 48,000 and 200.5 seconds) may now be used; turned into WAV they match their own fingerprints exactly. SHA-256 fingerprints:
 
 | File | Fingerprint |
 |---|---|

@@ -33,7 +33,19 @@ Every line of the [checklist](../stage-1/1-current-abilities.md) now has a worki
 | Each of the 26 sounds, against `engine.js` | None that the file can hold |
 | Single parts mixed, against Chromium | 130 to 147 dB below the music |
 | Whole mix, against Chromium | 80 dB below the music |
+| **All of Highlighter with its real recordings**, saved by the web page in Chromium and by this program | See below |
 | What you hear, against the file you save, in the Windows program | 128 dB below the music, which is 24-bit rounding |
+
+**All of Highlighter, subtracted** (`tools/reference`, synths placed as on the web page, lined up in time)
+
+| Saved file | Typical difference | Why |
+|---|---|---|
+| Vocals | None that the file can hold | |
+| Drums | 133 dB below the music | 24-bit rounding |
+| Bass, synth, guitar, strings | 61 to 68 dB below | Only the Pump fix you approved (S7). These are the parts that use Pump |
+| Finished song | 68 dB below | The Pump fix again. With Pump at zero: 83 dB below, which is point 1 |
+
+The web page's finished song also starts 0.012 seconds late, which is the approved fix S3. In the rows above this table, Pump was worked out the web page's way, so that everything else could be compared.
 
 **Known differences, all explained**
 
@@ -57,7 +69,7 @@ Every line of the [checklist](../stage-1/1-current-abilities.md) now has a worki
 ## Not finished or not proven
 
 - **Only one of the two ways to play may have been proven.** The program played on the owner's computer, through either sole use or a real low-delay driver; which one is not yet known. Here, sole use could not be tested (Wine lacks it), and the low-delay path was tested with a pretend driver.
-- **The full mix has not been compared with a song you saved** from the web page. That needs the ZIP below.
+- **The full mix has not been compared with a song saved in your own browser**, only with one saved by the same web page in Chromium here.
 - **Building with Microsoft's own tools is untried.** The supplied program was built on Linux. The makers of JUCE officially support only Microsoft's tools, so a lightly adjusted private copy was used.
 - **The supplied program draws its window without the graphics card.** The other way could not be tested here. It looks the same, but may feel less smooth on a very large screen. A program built with Microsoft's tools uses the graphics card.
 - **No installer yet.** It is a folder you copy. The installer comes at the end, as in your brief.
@@ -87,7 +99,7 @@ Nothing was bought.
 
 ## Needed from you
 
-1. Your vocals and original band as WAV.
-2. A ZIP saved from the web page, with Highlighter unchanged and all four boxes ticked.
-3. Your computer and sound card models.
+1. What "Now playing at" says under Sound output, for each sound output you use.
+2. How the listening list went.
+3. The ZIP saved from the web page, with all four boxes ticked.
 4. GitHub access for the Claude app, so the work is stored safely.
