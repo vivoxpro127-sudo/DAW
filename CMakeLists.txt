@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SongWorkbench VERSION 0.2.0 LANGUAGES C CXX)
+project(SongWorkbench VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +61,16 @@ if(WORKBENCH_APP)
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_WASAPI=1 JUCE_ASIO=1 JUCE_DIRECTSOUND=0 JUCE_USE_MP3AUDIOFORMAT=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_REPORT_APP_USAGE=0)
   if(NOT MSVC)
     target_compile_options(SongWorkbench PRIVATE -Wno-misleading-indentation)
+  endif()
+  if(WIN32 AND NOT MSVC)        # Microsoft's linker does this by itself; without it Windows refuses to start the program
+    target_sources(SongWorkbench PRIVATE tools/windows-from-linux/needs.rc)
+    set_source_files_properties(tools/windows-from-linux/needs.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/tools/windows-from-linux/needs.manifest")
+    # Wine starts a program even if Windows lacks a function it asks for. Windows does not, so the build stops if one is missing.
+    if(EXISTS "$ENV{WINDOWS_KIT}/lists")
+      add_custom_command(TARGET SongWorkbench POST_BUILD COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/windows-from-linux/check-functions.py "$<TARGET_FILE:SongWorkbench>" "$ENV{WINDOWS_KIT}/lists" VERBATIM)
+    else()
+      message(WARNING "Without Microsoft's lists of functions, nothing checks that this program can start on real Windows. See prepare.sh.")
+    endif()
   endif()
   target_link_libraries(SongWorkbench PRIVATE songs app_assets juce::juce_gui_basics juce::juce_audio_devices PUBLIC juce::juce_recommended_config_flags)
 endif()

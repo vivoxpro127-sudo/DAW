@@ -1,0 +1,2 @@
+// Tells Windows which version of its own controls library this program needs. Microsoft's linker adds this by itself.
+1 24 "needs.manifest"

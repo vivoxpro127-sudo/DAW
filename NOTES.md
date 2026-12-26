@@ -9,7 +9,7 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 ## Where we are
 
 - **Stage 1 (study and plan): approved** ("Approve with suggestions": every suggested default is now a decision).
-- **Stage 2 (move it over): delivered, waiting for approval.** Results, known differences and what is unproven: `docs/stage-2/1-results.md`. Do not start stage 3 without the owner's approval.
+- **Stage 2 (move it over): delivered, waiting for approval.** Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that and is with the owner to try. Results, known differences and what is unproven: `docs/stage-2/1-results.md`. Do not start stage 3 without the owner's approval.
 - **Next, when the owner sends things:** compare the full mix with the song saved from the web page, by subtraction; point the supplied song at the owner's WAVs; act on what the owner heard on a real sound card.
 - **Then stage 3 (stems)**, as described in the brief and `docs/stage-1/3-design-and-risks.md`.
 
@@ -105,7 +105,10 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 
 ## Trying the Windows program on Linux
 
-- `tools/windows-from-linux/prepare.sh` makes the build kit. The finished program runs in Wine 9. Set `WORKBENCH_DRAWING=plain`, because Wine does not show the normal drawing method.
+- `tools/windows-from-linux/prepare.sh` makes the build kit. The finished program runs in Wine 9.
+- **Wine is more forgiving than Windows.** Version 0.2.0 passed every test in Wine and did not start on the owner's Windows 11, because it lacked the note (`needs.manifest`) asking for version 6 of Windows' controls library. So each build now runs `check-functions.py`, which compares every function the program asks for with Microsoft's lists and fails if one is missing.
+- `compare-headers.py` compares the free descriptions of Windows' interfaces with Microsoft's (NuGet package `Microsoft.Windows.SDK.CPP`, folders `um` and `shared`). Run it when JUCE or the kit changes. Last result: 126 the same, 0 different.
+- Programs from this kit always draw without the graphics card (a change `prepare.sh` makes to its JUCE copy), because the other way cannot be seen in Wine. A build with Microsoft's compiler uses the card; `WORKBENCH_DRAWING=plain` turns that off for the main window.
 - Wine has no working sole-use mode with event timing, so that path can only be tested on real Windows. With Wine's ALSA sound driver, JUCE's question about 64 channels crashes Wine itself; use its PulseAudio driver.
 - The low-delay path was tested with a small pretend ASIO driver (not kept here, because it needs Steinberg's header): it records what it is sent, and can offer the wrong rates, lie about its rate, run at the wrong speed or vanish. Worth making again for later stages.
 - `engine_tests` also builds for Windows and passes in Wine.
