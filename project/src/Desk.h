@@ -1,0 +1,76 @@
+// Runs the song: keeps the mixer in step with the song, and handles playing, jumping and repeating.
+// Everything here belongs to one thread, the one that also runs the screen.
+#pragma once
+#include "Studio.h"
+
+#include <set>
+
+namespace wb {
+
+// Measures a whole mix in the background: how loud the built-in band is, or how much the finished song must be turned up.
+class Gauge {
+public:
+    Gauge(); ~Gauge();
+    void ask(MixPlan, bool onlyBand, uint64_t number);              // replaces any earlier question of the same kind
+    struct Answer { bool ready = false; uint64_t number = 0; double loudness = -70; };
+    Answer take(bool onlyBand);
+    static double measure(const MixPlan&, bool onlyBand, BuildControl* = nullptr);
+private:
+    struct Question { MixPlan plan; uint64_t number = 0; bool asked = false; std::shared_ptr<BuildControl> control; Answer answer; };
+    void work();
+    std::mutex lock; std::condition_variable wake; Question questions[2]; bool closing = false; std::thread thread;
+};
+
+class Desk {
+public:
+    explicit Desk(Studio&);
+    ~Desk();
+
+    // Called just before the mixer is replaced, because the next song runs at another sample rate. The sound card must let go of it.
+    std::function<void()> mixerWillChange;
+    Mixer& mixer() { return *sound; }
+    double rate() const { return song.soundRate().perSecond; }
+
+    void open(const Song&, const fs::path& folder);                 // another song: from the start, nothing soloed
+    void update(const Song&);                                       // the same song after an edit, undo or redo
+    void tick();                                                    // many times a second: takes in finished sounds
+
+    void play();
+    void pause();
+    void seek(double seconds);
+    bool playing() const { return sound->playing(); }
+    double position() const;                                        // what is coming out of the speakers now, in seconds
+    void setCardDelay(int samples) { cardDelay = samples; }
+
+    const Listening& listening() const { return listen; }
+    void setSolo(int part); void setCompare(bool); void setAsFinished(bool);
+    bool repeating() const { return repeat; }
+    void setRepeat(bool);
+
+    void previewNote(const Part&, const Note&);                     // one note at a fixed level, unless the song is playing
+
+    struct PartState { Audio audio; std::string message; bool waiting = false; };
+    const PartState& state(int part) const;
+    const PartState& originalState() const { return state(0); }
+    bool waiting() const;                                           // anything still being built or loaded
+    bool measuring() const { return listen.asFinished && knownFinished != mixVersion; }
+    uint64_t changes() const { return changeCount; }                // goes up whenever a state changes, so the screen knows to redraw
+
+private:
+    void refresh(bool jump = false, bool mixChanged = true);         // mixChanged: the saved song would sound different
+    void placeRepeat();
+    void askGauge();
+    bool needed(const Part& p) const { return !p.muted || listen.solo == p.id; }
+    int64_t samples(double s) const { return (int64_t) roundHalfUp(s * rate()); }
+
+    Studio& studio; Gauge gauge; std::unique_ptr<Mixer> sound;
+    Song song; fs::path folder; Listening listen; bool repeat = false, originalAsked = false;
+    double rest = 0; int cardDelay = 0, endings = 0, repeatSection = 0;
+    struct Slot { AudioRecipe recipe; Audio playing; PartState state; bool on = false; };
+    std::map<int, Slot> slots; std::vector<Notes> pumpFrom; double pumpBpm = 0;
+    uint64_t changeCount = 0;
+    double bandLoudness = 0, finishedLoudness = 0; bool bandKnown = false, finishedKnown = false;
+    uint64_t mixVersion = 1, askedBand = 0, askedFinished = 0, knownFinished = 0; std::chrono::steady_clock::time_point lastChange;
+};
+
+} // namespace wb

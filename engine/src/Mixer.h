@@ -99,7 +99,9 @@ struct MixPlan {
 };
 constexpr double kTailSeconds = 1.5;
 struct Rendered { Samples left, right; float peak = 0; };
-// only: -1 for the finished mix, or the number of one part, taken before the whole-song compressors.
+// only: -1 for the finished mix, the number of one part, or kWholeBus for every part together.
+// The last two are taken before the whole-song compressors.
+constexpr int kWholeBus = -2;
 Rendered renderMix(const MixPlan&, int only = -1, BuildControl* = nullptr, bool likeTheBrowser = false);
 
 } // namespace wb

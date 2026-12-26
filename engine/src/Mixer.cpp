@@ -262,8 +262,8 @@ Rendered renderMix(const MixPlan& plan, int only, BuildControl* control, bool li
         m.addStrip(i); m.setStrip(i, s, true); m.setClip(i, plan.parts[(size_t) i].audio);
     }
     m.setPump(plan.pump);
-    m.startAtOnce(only >= 0 ? Mixer::Tap::bus : Mixer::Tap::finished);
-    const int64_t n = (int64_t) std::ceil((plan.seconds + kTailSeconds) * plan.rate.perSecond), late = only >= 0 ? 0 : m.delay();
+    const bool bus = only >= 0 || only == kWholeBus; m.startAtOnce(bus ? Mixer::Tap::bus : Mixer::Tap::finished);
+    const int64_t n = (int64_t) std::ceil((plan.seconds + kTailSeconds) * plan.rate.perSecond), late = bus ? 0 : m.delay();
     Rendered o; o.left.resize((size_t) n); o.right.resize((size_t) n);
     float l[1024], r[1024];
     for (int64_t at = -late; at < n; at += 1024) {

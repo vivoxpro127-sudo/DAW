@@ -1,0 +1,245 @@
+[
+ {
+  "what": "plain, with words and sections",
+  "bytes": "TVRoZAAAAAYAAQACAeBNVHJrAAAALQD/AwlUZXN0IHNvbmcA/1EDBv0fAP8GBUludHJvvGT/BgdWZXJzZSAxAP8vAE1UcmsAAAA0AP8DClZvY2FsIGxpbmUAwDUA/wUDSGVsAJA8YIFwgDwAAP8FAmxvAJA+UIN0kD4AAP8vAA==",
+  "original": {
+   "bpm": 131,
+   "tracks": [
+    {
+     "name": "Vocal line",
+     "drum": false,
+     "prog": 53,
+     "notes": [
+      [
+       0,
+       2,
+       60,
+       96,
+       "Hel"
+      ],
+      [
+       2,
+       4.167,
+       62,
+       80,
+       "lo"
+      ]
+     ]
+    }
+   ],
+   "sections": [
+    [
+     0,
+     "Intro"
+    ],
+    [
+     4,
+     "Verse 1"
+    ]
+   ]
+  }
+ },
+ {
+  "what": "running status, channel 10 and two channels in one track",
+  "bytes": "TVRoZAAAAAYAAQABAGBNVHJrAAAAKwD/UQMHoSAAmSRkGCQAACZaGCYAAJAoRgDBIQCRKTxggSkAAIAoAAD/LwA=",
+  "original": {
+   "bpm": 120,
+   "tracks": [
+    {
+     "name": "Part 1",
+     "drum": false,
+     "prog": 0,
+     "notes": [
+      [
+       2,
+       4,
+       40,
+       70
+      ]
+     ]
+    },
+    {
+     "name": "Part 2",
+     "drum": false,
+     "prog": 33,
+     "notes": [
+      [
+       2,
+       4,
+       41,
+       60
+      ]
+     ]
+    },
+    {
+     "name": "Part 3",
+     "drum": true,
+     "prog": 0,
+     "notes": [
+      [
+       0,
+       1,
+       36,
+       100
+      ],
+      [
+       1,
+       1,
+       38,
+       90
+      ]
+     ]
+    }
+   ],
+   "sections": []
+  }
+ },
+ {
+  "what": "several speeds",
+  "bytes": "TVRoZAAAAAYAAQACAeBNVHJrAAAAGwD/UQMKLCuPAP9RAwcuPMsA/1EDCSfAAP8vAE1UcmsAAAAsAP8DB1N0cmluZ3MAkDxkh0CAPACHQJBAZINggEAAuhCQQ2SDYIBDAAD/LwA=",
+  "original": {
+   "bpm": 127.5,
+   "tracks": [
+    {
+     "name": "Strings",
+     "drum": false,
+     "prog": 0,
+     "notes": [
+      [
+       0,
+       11.333,
+       60,
+       100
+      ],
+      [
+       22.667,
+       4,
+       64,
+       100
+      ],
+      [
+       88.667,
+       4,
+       67,
+       100
+      ]
+     ]
+    }
+   ],
+   "sections": []
+  }
+ },
+ {
+  "what": "no speed given, no names, overlapping and unfinished notes",
+  "bytes": "TVRoZAAAAAYAAQACAYBNVHJrAAAAIACQMkAKkDJBWoAyAFqAMgAFkDQBAZA0AB6SRn8A/y8ATVRyawAAAAwHk0d/MoNHAAD/LwA=",
+  "original": {
+   "bpm": 120,
+   "tracks": [
+    {
+     "name": "Part 1",
+     "drum": false,
+     "prog": 0,
+     "notes": [
+      [
+       0,
+       1.042,
+       50,
+       64
+      ],
+      [
+       0.104,
+       1.875,
+       50,
+       65
+      ],
+      [
+       2.031,
+       0.1,
+       52,
+       1
+      ]
+     ]
+    },
+    {
+     "name": "Part 2",
+     "drum": false,
+     "prog": 0,
+     "notes": [
+      [
+       2.354,
+       1,
+       70,
+       127
+      ]
+     ]
+    },
+    {
+     "name": "Part 3",
+     "drum": false,
+     "prog": 0,
+     "notes": [
+      [
+       0.073,
+       0.521,
+       71,
+       127
+      ]
+     ]
+    }
+   ],
+   "sections": []
+  }
+ },
+ {
+  "what": "pedal, slides and pressure to skip",
+  "bytes": "TVRoZAAAAAYAAQABAeBNVHJrAAAAJwD/AwRMZWFkALBAfwPgAFAA0CgAoDwFAMBRAJBIY4NggEhAAP8vAA==",
+  "original": {
+   "bpm": 120,
+   "tracks": [
+    {
+     "name": "Lead",
+     "drum": false,
+     "prog": 81,
+     "notes": [
+      [
+       0.025,
+       4,
+       72,
+       99
+      ]
+     ]
+    }
+   ],
+   "sections": []
+  }
+ },
+ {
+  "what": "speed first given later",
+  "bytes": "TVRoZAAAAAYAAQABAeBNVHJrAAAAHQCQPFqDYIA8AAD/UQMGGoAAkD1apUCAPQAA/y8A",
+  "original": {
+   "bpm": 150,
+   "tracks": [
+    {
+     "name": "Part 1",
+     "drum": false,
+     "prog": 0,
+     "notes": [
+      [
+       0,
+       5,
+       60,
+       90
+      ],
+      [
+       5,
+       40,
+       61,
+       90
+      ]
+     ]
+    }
+   ],
+   "sections": []
+  }
+ }
+]

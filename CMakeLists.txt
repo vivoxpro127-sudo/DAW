@@ -22,9 +22,15 @@ add_library(engine STATIC ${ENGINE_SOURCES} engine/thirdparty/fdlibm/fdlibm.cpp 
 target_include_directories(engine PUBLIC engine/src engine/thirdparty/fdlibm)
 target_link_libraries(engine PUBLIC engine_options)
 
+# Songs, their files and folders, undo and saving. Like the engine, it knows nothing about screens or sound cards.
+file(GLOB PROJECT_SOURCES CONFIGURE_DEPENDS project/src/*.cpp project/src/*.h)
+add_library(songs STATIC ${PROJECT_SOURCES})
+target_include_directories(songs PUBLIC project/src)
+target_link_libraries(songs PUBLIC engine)
+
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h)
 add_executable(engine_tests ${TEST_SOURCES})
-target_link_libraries(engine_tests PRIVATE engine)
+target_link_libraries(engine_tests PRIVATE songs)
 target_compile_definitions(engine_tests PRIVATE TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data" SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_tests COMMAND engine_tests)
