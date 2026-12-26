@@ -223,4 +223,21 @@ Opened Library::add(const Request& q, const std::function<void(const std::string
     return o;
 }
 
+Song Library::addTo(const fs::path& folder, Song s, const fs::path& vocals, const fs::path& original) const {
+    Song trial = s; if (!vocals.empty()) trial.rate = check(trial, vocals, "Vocals").rate; if (!original.empty()) check(trial, original, "Original band");
+    if (!vocals.empty()) putVocals(folder, s, vocals);
+    if (!original.empty()) { s.hasOriginal = true; addRecording(folder, s, s.original, original, "Original band"); }
+    return s;
+}
+
+int Library::missingFor(const Song& s, const fs::path& wav) {
+    const std::string name = lower(textFrom(wav.filename()));
+    for (auto& p : s.parts) if (p.isRecording() && p.source().fingerprint.empty() && lower(p.source().file) == name) return p.id;
+    return s.hasOriginal && s.original.fingerprint.empty() && lower(s.original.file) == name ? 0 : -1;
+}
+Song Library::fill(const fs::path& folder, Song s, int missing, const fs::path& wav) const {
+    if (missing == 0) addRecording(folder, s, s.original, wav, "Original band"); else if (auto* p = s.find(missing)) addRecording(folder, s, p->source(), wav, p->name);
+    return s;
+}
+
 } // namespace wb

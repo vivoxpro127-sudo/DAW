@@ -36,13 +36,14 @@ TEST("Playing: block sizes make no difference") {
 
 TEST("Playing: what is heard matches what is saved") {
     Folder f; Song s = smallSong(); Studio studio; Desk d(studio); d.open(s, f.p); settle(d); Player p { d, {}, {} };
-    // The browser's compressors work in blocks of 32 samples. Starting on such a block gives the very same numbers.
-    p.run(16. / 48000); p.l.clear(); p.r.clear(); d.play(); p.run(s.seconds + 1); CHECK(!d.playing()); CHECK_NEAR(d.position(), 0, 0);
+    // Started at any odd moment, it must still give the very same numbers. The mixer may wait up to 31 samples to line itself up.
+    p.run(1237. / 48000); p.l.clear(); p.r.clear(); d.play(); p.run(s.seconds + 1); CHECK(!d.playing()); CHECK_NEAR(d.position(), 0, 0);
     MixPlan plan; plan.rate = {}; plan.seconds = s.seconds; plan.pump = std::make_shared<Pump>(pumpNotes(s), s.bpm, Rate {}); for (auto& q : s.parts) plan.parts.push_back({ studio.waitFor(recipeOf(s, q, f.p)).audio, plainStrip(q, true) });
-    const auto saved = renderMix(plan); const size_t late = (size_t) d.mixer().delay() + 240; const double x = apart(p.l, late + 4800, saved.left, 4800, (size_t) (s.seconds * 48000) - 9600); std::printf("    difference %.1f dB\n", x); CHECK(x < -100);
+    const auto saved = renderMix(plan); const size_t late = (size_t) d.mixer().delay() + 240; const auto closest = [&](const Samples& file, size_t from) { double best = 0; for (size_t w = 0; w < 32; w++) best = std::min(best, apart(p.l, late + w + from, file, from, (size_t) (s.seconds * 48000) - 2 * from)); return best; };
+    const double x = closest(saved.left, 4800); std::printf("    difference %.1f dB\n", x); CHECK(x < -100);
     // and with the finished loudness switched on, it is the saved file itself
     d.setAsFinished(true); for (int i = 0; i < 2000 && (d.tick(), d.measuring()); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5)); CHECK(!d.measuring());
-    p.l.clear(); p.r.clear(); p.run(.3); p.l.clear(); p.r.clear(); d.play(); p.run(s.seconds); auto left = saved.left, right = saved.right; finalLevel(left, right, {}); const double y = apart(p.l, late + 48000, left, 48000, (size_t) (s.seconds * 48000) - 96000); std::printf("    as the finished song: difference %.1f dB\n", y); CHECK(y < -50);        // starting at any moment, as in real use
+    p.l.clear(); p.r.clear(); p.run(.3); p.l.clear(); p.r.clear(); d.play(); p.run(s.seconds); auto left = saved.left, right = saved.right; finalLevel(left, right, {}); const double y = closest(left, 48000); std::printf("    as the finished song: difference %.1f dB\n", y); CHECK(y < -100);
 }
 
 TEST("Playing: repeat is seamless, exact, and follows the listener") {

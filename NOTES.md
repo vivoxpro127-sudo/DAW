@@ -8,8 +8,8 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 
 ## Where we are
 
-- **Stage 1 (study and plan): delivered, waiting for approval.** No program code has been written.
-- Next: record the owner's answers below, then start stage 2.
+- **Stage 1 (study and plan): approved** ("Approve with suggestions": every suggested default is now a decision).
+- **Stage 2 (move it over): in progress.** Sound engine, mixing, files, undo, playing and saving are done and tested. The screen (`app/`) is being tested. Then: check every item in `docs/stage-1/1-current-abilities.md`, deliver a Windows program, and stop for approval.
 
 ## Rules that must never be broken
 
@@ -32,9 +32,35 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 
 ## Decisions
 
-| Date | Decision | By |
-|---|---|---|
-| – | None approved yet | – |
+All approved by the owner with "Approve with suggestions". The faults are described in `docs/stage-1/2-faults.md`.
+
+| Subject | Decision |
+|---|---|
+| Who it is for | Only the owner |
+| Size to design for | 24 stems of 10 minutes; 48,000 assumed; no note files assumed |
+| Song and original files | Never in this public repository |
+| Screen | Drawn by the program itself, no web page inside |
+| Rate rule | Strict. Not even lower-rate copies for analysis |
+| Chorus | Allowed on recordings too, later |
+| Song without a WAV | 48,000 until its first WAV, then that file's rate |
+| Browser to match | Chrome or Edge |
+| S1, S2 synths leaning right | Centred. The old placement stays available as a switch |
+| S3 to S11 | Fixed as suggested, except S8 (random stream) and S11 (note preview at a fixed level), which are copied |
+| C1 to C9, F1 to F11 | Fixed as suggested |
+| Not in stage 2 | Left/right position, light/dark switch, renaming or adding parts, editing sections or speed, copy and paste, select all |
+
+Still wanted from the owner: vocals and original band as WAV, a ZIP saved from the web page with Highlighter unchanged and all four boxes ticked, details of the computer and sound card, access for the Claude GitHub App so work can be pushed.
+
+## How the code is laid out
+
+| Folder | Contents |
+|---|---|
+| `engine/` | The sound: instruments, effects, mixer, WAV, ZIP. No screen, no JUCE |
+| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). No JUCE |
+| `app/` | The window and the sound card, with JUCE 9.0.7. `Session` joins the song, the sound and the files; `SoundOutput` is the only code that touches a sound card |
+| `tests/`, `tools/test.sh` | Automatic tests. `tools/reference/` makes the browser and Node references |
+| `tools/rate-rule.cmake` | Stops the build if a banned, rate-changing piece is used |
+| `tools/windows-from-linux/` | Makes the Windows program on Linux, for trying it in Wine |
 
 ## The original files
 
@@ -61,6 +87,17 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - Values applied once per sample, so their tone changes with the rate: `string` damping and pick filter, `space` filter, all noise levels.
 - Highlighter without vocals: loudness −10.74 before the final step, −14.00 after, peak −3.8 dB.
 - JUCE classes that change rate and are banned: `AudioTransportSource` rate correction, `ResamplingAudioSource`, `SamplerVoice`, `dsp::Convolution`, `dsp::Oversampling`. Also banned: shared Windows audio and DirectSound.
+
+## Technical facts found in stage 2
+
+- At 48,000 every built-in sound matches the original to the last digit the file holds. The mix matches the browser to about −80 dB (different rounding of logarithms) with two known differences: the browser drops the last thousandth of a second of a fading echo, and its saved song starts with compressors that have not settled (first 0.05 seconds quieter). Here the compressors start settled, so that a saved song equals what was played.
+- The browser's compressor works in blocks of 32 samples. Playing equals the saved file to −140 dB if it starts on such a block, otherwise to −60 dB, which cannot be heard.
+- The original misreads note files that contain "system messages": later notes land in the wrong place. Here they are read properly (fault F12, found in stage 2).
+- JUCE's sole-use mode passes the exact rate on, and has no conversion. Its ASIO code quietly takes another rate if the wanted one is missing, so `SoundOutput` checks the list before opening, the rate after opening, and times the card while it plays.
+- Role words that name singers are not in this repository. They live in `voice-words.txt` in the `builtin` folder beside the program, one per line.
+- `builtin/` beside the program holds the supplied song (`highlighter.json`, and its recordings as WAV if there are any). It is never committed.
+- `WORKBENCH_HOME` (an environment variable) moves songs and settings to a test folder.
+- Fonts: Figtree and Unbounded are used if their `.ttf` files (Regular, SemiBold, ExtraBold; SemiBold) are in `app/assets/fonts`. Without them the program uses Segoe UI, which Windows has.
 
 ## Working environment
 

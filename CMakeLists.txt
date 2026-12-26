@@ -34,3 +34,33 @@ add_executable(engine_tests ${TEST_SOURCES})
 target_link_libraries(engine_tests PRIVATE songs)
 target_compile_definitions(engine_tests PRIVATE TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data" SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME engine_tests COMMAND engine_tests)
+
+if(WORKBENCH_APP)
+  # JUCE draws the window and talks to the sound card. Nothing in the engine or the song files depends on it.
+  # JUCE_FOLDER: a copy of JUCE 9.0.7 on this computer. Left empty, it is fetched from its makers' page.
+  set(JUCE_FOLDER "" CACHE PATH "Folder holding JUCE 9.0.7; empty to fetch it")
+  if(JUCE_FOLDER)
+    add_subdirectory("${JUCE_FOLDER}" juce EXCLUDE_FROM_ALL)
+  else()
+    include(FetchContent)
+    FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 9.0.7 GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(juce)
+  endif()
+
+  # Pieces of JUCE that change sample rates may never be used here. The build stops if one appears.
+  file(GLOB APP_SOURCES CONFIGURE_DEPENDS app/src/*.cpp app/src/*.h)
+  add_custom_target(rate_rule ALL COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tools/rate-rule.cmake COMMENT "Checking that nothing can change a sample rate")
+
+  juce_add_gui_app(SongWorkbench PRODUCT_NAME "Song Workbench" COMPANY_NAME "Song Workbench" VERSION ${PROJECT_VERSION})
+  file(GLOB APP_ASSETS CONFIGURE_DEPENDS app/assets/*.txt app/assets/fonts/*.ttf)
+  juce_add_binary_data(app_assets SOURCES ${APP_ASSETS})
+  file(GLOB APP_FONTS CONFIGURE_DEPENDS app/assets/fonts/*.ttf)
+  target_sources(SongWorkbench PRIVATE ${APP_SOURCES})
+  add_dependencies(SongWorkbench rate_rule)
+  target_compile_definitions(SongWorkbench PRIVATE WORKBENCH_VERSION="${PROJECT_VERSION}" $<$<BOOL:${APP_FONTS}>:WORKBENCH_FONTS=1>
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_WASAPI=1 JUCE_ASIO=1 JUCE_DIRECTSOUND=0 JUCE_USE_MP3AUDIOFORMAT=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_REPORT_APP_USAGE=0)
+  if(NOT MSVC)
+    target_compile_options(SongWorkbench PRIVATE -Wno-misleading-indentation)
+  endif()
+  target_link_libraries(SongWorkbench PRIVATE songs app_assets juce::juce_gui_basics juce::juce_audio_devices PUBLIC juce::juce_recommended_config_flags)
+endif()

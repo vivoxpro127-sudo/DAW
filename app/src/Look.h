@@ -1,0 +1,49 @@
+// Colours, lettering and the way buttons, lists and sliders are drawn. Taken from the original page.
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+
+struct Colours {
+    juce::Colour back, ink, soft, line, dim, pick, pickInk, error;
+    static const Colours& now();                                // light or dark, following Windows
+};
+const juce::Colour kYellow { 0xfffff04a }, kInk { 0xff17141c }, kFocus { 0xff2f6bff };
+
+enum class Weight { normal, strong, heavy, title };
+juce::Font lettering(float size, Weight = Weight::normal);
+int widthOf(const juce::Font&, const juce::String&);
+
+class Look : public juce::LookAndFeel_V4 {
+public:
+    Look();
+    void refresh();                                             // after the light or dark setting changes
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override;
+    void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool, bool) override;
+    void drawComboBox(juce::Graphics&, int w, int h, bool, int, int, int, int, juce::ComboBox&) override;
+    juce::Font getComboBoxFont(juce::ComboBox&) override;
+    void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
+    juce::Font getPopupMenuFont() override { return lettering(15); }
+    void drawPopupMenuSectionHeader(juce::Graphics&, const juce::Rectangle<int>&, const juce::String&) override;
+    void drawLinearSlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
+    int getSliderThumbRadius(juce::Slider&) override { return 9; }
+    void fillTextEditorBackground(juce::Graphics&, int, int, juce::TextEditor&) override;
+    void drawTextEditorOutline(juce::Graphics&, int, int, juce::TextEditor&) override;
+    void drawTooltip(juce::Graphics&, const juce::String&, int, int) override;
+    juce::Rectangle<int> getTooltipBounds(const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
+    std::unique_ptr<juce::FocusOutline> createFocusOutlineForComponent(juce::Component&) override;
+};
+
+// A button that keeps its pressed look (aria-pressed on the page). On the yellow header it stays white.
+struct Press : juce::TextButton {
+    explicit Press(const juce::String& label = {}, std::function<void()> f = {});
+    bool onHeader = false; float textSize = 15; bool quiet = false;
+    int naturalWidth(int side = 14) const;
+};
+struct Words : juce::Component {                                // plain text that wraps
+    juce::String words; juce::Font font; bool dim = false, error = false, onHeader = false; juce::Justification place = juce::Justification::topLeft;
+    Words(const juce::String& t, const juce::Font& f, bool isDim = false) : words(t), font(f), dim(isDim) { setInterceptsMouseClicks(false, false); setTitle(t); }
+    void set(const juce::String& t) { if (t != words) { words = t; setTitle(t); repaint(); } }
+    int heightFor(int width) const;
+    void paint(juce::Graphics&) override;
+};
+void prepareSlider(juce::Slider&, const juce::String& name, double lo, double hi, double step);

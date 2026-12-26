@@ -38,6 +38,11 @@ public:
     // Copies a recording into the project, exactly, and checks the copy. Sets the project's rate if this is its first.
     static WavInfo check(const Song&, const fs::path& wav, const std::string& what);        // throws FileError if it cannot be used
     void addRecording(const fs::path& folder, Song&, Source&, const fs::path& wav, const std::string& what) const;
+    // Adds vocals, the original band or both to a song that is already open. Returns the changed song; nothing is saved yet.
+    Song addTo(const fs::path& folder, Song, const fs::path& vocals, const fs::path& original) const;
+    // Which missing recording a dropped file must be, going by its name: a part's number, 0 for the original band, -1 for neither.
+    static int missingFor(const Song&, const fs::path& wav);
+    Song fill(const fs::path& folder, Song, int missing, const fs::path& wav) const;
     static fs::path recording(const fs::path& folder, const Source& s) { return folder / "Originals" / pathFrom(s.file); }
 
     const fs::path& root() const { return where; }

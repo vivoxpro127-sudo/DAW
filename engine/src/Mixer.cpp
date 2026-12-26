@@ -142,7 +142,12 @@ void Mixer::obey(const Command& c) {
         case Command::length: length = c.a; break;
         case Command::repeat: repeat = c.on && c.b - c.a > seekFade * 4; repeatFrom = c.a; repeatTo = c.b; break;
         case Command::finalLevel: finalOn = c.on; if (c.on || finalMix == 0) last.setGain(c.value); break;
-        case Command::play: isPlaying = true; publicPlaying = true; releaseHeads(); startHead(c.a, true); wrapFrom = -1; playedSince = -seekFade; break;
+        case Command::play: {
+            // The browser's compressors work in blocks of 32 samples, counted from the start of a saved song. Waiting for the
+            // same place in a block, at most 31 samples, makes playing give the very same numbers as saving.
+            const int wait = (int) (((c.a - seekFade - made) % 32 + 32) % 32);
+            isPlaying = true; publicPlaying = true; releaseHeads(); startHead(c.a - wait, true); wrapFrom = -1; playedSince = -seekFade - wait; break;
+        }
         case Command::stop: isPlaying = false; publicPlaying = false; releaseHeads(); break;
         case Command::preview: swapIn(note, (const Clip*) c.thing, false); noteAt = 0; break;
     }
@@ -241,6 +246,7 @@ void Mixer::run(float* L, float* R, int n) {
     float top = peak.load(std::memory_order_relaxed); for (int i = 0; i < n; i++) top = std::max({ top, std::abs(L[i]), std::abs(R[i]) }); peak.store(top, std::memory_order_relaxed);
 
     // move on
+    made = (made + n) % 32;
     for (auto& h : heads) if (h.on) { h.at += n; if (h.step != 0) { h.level += h.step * (float) n; if (h.step > 0 && h.level > .9999f) { h.level = 1; h.step = 0; } else if (h.step < 0 && h.level < .0001f) h.on = false; } }
     playedSince = playedSince + n; sinceWrap = sinceWrap + n;
     if (!isPlaying || main < 0) return;

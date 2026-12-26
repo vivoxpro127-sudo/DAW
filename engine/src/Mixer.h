@@ -87,6 +87,7 @@ private:
     float finalMix = 0; std::vector<float> dryL, dryR; size_t dryAt = 0;
     float partL[chunk], partR[chunk], busL[chunk], busR[chunk], sendL[chunk], sendR[chunk], pumpNow[chunk], pumpTemp[chunk];
 
+    int made = 0;                                               // samples made so far, counted in blocks of 32
     std::atomic<bool> publicPlaying { false }; std::atomic<int64_t> publicPosition { 0 }, playedSince { 0 }, wrapFrom { -1 }, wrapTo { 0 }, sinceWrap { 0 };
     std::atomic<int> ended { 0 }; std::atomic<float> peak { 0 };
 };

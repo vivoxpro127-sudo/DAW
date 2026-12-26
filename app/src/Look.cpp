@@ -1,0 +1,100 @@
+#include "Look.h"
+#if WORKBENCH_FONTS
+ #include "BinaryData.h"
+#endif
+
+const Colours& Colours::now() {
+    using C = juce::Colour;
+    static const Colours light { C(0xffffffff), C(0xff17141c), C(0xfff2f0f5), C(0xffd9d5e0), C(0xff5d5766), C(0xff17141c), C(0xffffffff), C(0xffb3001b) };
+    static const Colours dark { C(0xff121115), C(0xfff4f1f8), C(0xff1f1d25), C(0xff38343f), C(0xffaaa3b5), C(0xfffff04a), C(0xff17141c), C(0xffff8a94) };
+    return juce::Desktop::getInstance().isDarkModeActive() ? dark : light;
+}
+
+// The original's two typefaces are built in when their files are in app/assets/fonts. Without them Windows' own is used.
+juce::Font lettering(float size, Weight w) {
+   #if WORKBENCH_FONTS
+    static const auto load = [](const char* name) -> juce::Typeface::Ptr { int n = 0; const char* d = BinaryData::getNamedResource(name, n); return d ? juce::Typeface::createSystemTypefaceFor(d, (size_t) n) : nullptr; };
+    static const juce::Typeface::Ptr faces[] = { load("FigtreeRegular_ttf"), load("FigtreeSemiBold_ttf"), load("FigtreeExtraBold_ttf"), load("UnboundedSemiBold_ttf") };
+    if (auto f = faces[(int) w]) return juce::Font(juce::FontOptions().withTypeface(f).withPointHeight(size));
+   #endif
+   #if JUCE_WINDOWS
+    const juce::String name = "Segoe UI";
+   #else
+    const juce::String name = juce::Font::getDefaultSansSerifFontName();
+   #endif
+    const char* style = w == Weight::normal ? "Regular" : w == Weight::strong ? "Semibold" : "Bold";
+   #if !JUCE_WINDOWS
+    if (w == Weight::strong) style = "Bold";
+   #endif
+    return juce::Font(juce::FontOptions(name, size, juce::Font::plain).withStyle(style).withPointHeight(size));
+}
+int widthOf(const juce::Font& f, const juce::String& s) { return juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(f, s))); }
+
+Look::Look() { refresh(); }
+
+void Look::refresh() {
+    const auto& c = Colours::now();
+    setColour(juce::ResizableWindow::backgroundColourId, c.back); setColour(juce::PopupMenu::backgroundColourId, c.back); setColour(juce::PopupMenu::textColourId, c.ink); setColour(juce::PopupMenu::headerTextColourId, c.dim);
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, c.pick); setColour(juce::PopupMenu::highlightedTextColourId, c.pickInk);
+    setColour(juce::TextEditor::textColourId, c.ink); setColour(juce::TextEditor::backgroundColourId, c.back); setColour(juce::TextEditor::highlightColourId, kFocus.withAlpha(.35f)); setColour(juce::TextEditor::highlightedTextColourId, c.ink); setColour(juce::CaretComponent::caretColourId, c.ink);
+    setColour(juce::ComboBox::textColourId, c.ink); setColour(juce::ScrollBar::thumbColourId, c.dim.withAlpha(.6f)); setColour(juce::Label::textColourId, c.ink); setColour(juce::ComboBox::arrowColourId, c.ink);
+}
+
+void Look::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) {
+    const auto* p = dynamic_cast<Press*>(&b); const bool header = p && p->onHeader, on = b.getToggleState(); const auto& c = Colours::now(); const auto r = b.getLocalBounds().toFloat().reduced(1);
+    const float alpha = b.isEnabled() ? 1.f : .4f, corner = p && p->quiet ? 7.f : 10.f;
+    g.setColour((on ? (header ? kInk : c.pick) : header ? (p->quiet ? juce::Colours::white.withAlpha(.53f) : juce::Colours::white) : c.back).withMultipliedAlpha(alpha)); g.fillRoundedRectangle(r, corner);
+    if (down && b.isEnabled()) { g.setColour((on ? juce::Colours::white : kInk).withAlpha(.12f)); g.fillRoundedRectangle(r, corner); }
+    g.setColour((on ? (header ? kInk : c.pick) : header ? (p->quiet && !over ? kInk.withAlpha(.33f) : kInk) : over && b.isEnabled() ? c.ink : c.line).withMultipliedAlpha(alpha)); g.drawRoundedRectangle(r, corner, 1.5f);
+}
+void Look::drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) {
+    const auto* p = dynamic_cast<Press*>(&b); const bool header = p && p->onHeader, on = b.getToggleState(); const auto& c = Colours::now();
+    g.setColour((on ? (header ? juce::Colours::white : c.pickInk) : header ? kInk : c.ink).withMultipliedAlpha(b.isEnabled() ? 1.f : .4f)); g.setFont(lettering(p ? p->textSize : 15, Weight::strong));
+    g.drawText(b.getButtonText(), b.getLocalBounds().reduced(p && p->quiet ? 4 : 6, 0), juce::Justification::centred, true);
+}
+void Look::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool over, bool) {
+    const auto& c = Colours::now(); const float a = b.isEnabled() ? 1.f : .4f; const auto box = juce::Rectangle<float>(2, (float) b.getHeight() / 2 - 10, 20, 20);
+    g.setColour((b.getToggleState() ? c.pick : c.back).withMultipliedAlpha(a)); g.fillRoundedRectangle(box, 4); g.setColour((over || b.getToggleState() ? c.ink : c.dim).withMultipliedAlpha(a)); g.drawRoundedRectangle(box, 4, 1.5f);
+    if (b.getToggleState()) { juce::Path t; t.startNewSubPath(box.getX() + 5, box.getCentreY()); t.lineTo(box.getX() + 9, box.getCentreY() + 4.5f); t.lineTo(box.getRight() - 4.5f, box.getCentreY() - 5); g.setColour(c.pickInk.withMultipliedAlpha(a)); g.strokePath(t, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+    g.setColour(c.ink.withMultipliedAlpha(a)); g.setFont(lettering(16, Weight::strong)); g.drawFittedText(b.getButtonText(), b.getLocalBounds().withTrimmedLeft(32), juce::Justification::centredLeft, 2);
+}
+void Look::drawComboBox(juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& b) {
+    const bool header = b.getProperties()["header"]; const auto& c = Colours::now(); const auto r = juce::Rectangle<float>(0, 0, (float) w, (float) h).reduced(1);
+    g.setColour(header ? juce::Colours::white : c.back); g.fillRoundedRectangle(r, 10); g.setColour(header ? kInk : b.isMouseOver(true) ? c.ink : c.line); g.drawRoundedRectangle(r, 10, 1.5f);
+    const float x = (float) w - 17, y = (float) h / 2; juce::Path p; p.startNewSubPath(x - 4.5f, y - 2.5f); p.lineTo(x, y + 2.5f); p.lineTo(x + 4.5f, y - 2.5f); g.setColour(header ? kInk : c.ink); g.strokePath(p, juce::PathStrokeType(1.8f));
+}
+juce::Font Look::getComboBoxFont(juce::ComboBox& b) { return lettering(b.getHeight() > 40 ? 15.f : 14.f, Weight::strong); }
+void Look::positionComboBoxText(juce::ComboBox& b, juce::Label& l) { l.setBounds(4, 1, b.getWidth() - 30, b.getHeight() - 2); l.setFont(getComboBoxFont(b)); l.setColour(juce::Label::textColourId, (bool) b.getProperties()["header"] ? kInk : Colours::now().ink); }
+void Look::drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& r, const juce::String& s) { g.setFont(lettering(13, Weight::heavy)); g.setColour(Colours::now().dim); g.drawFittedText(s, r.reduced(12, 0), juce::Justification::bottomLeft, 1); }
+void Look::drawLinearSlider(juce::Graphics& g, int x, int y, int w, int h, float at, float, float, juce::Slider::SliderStyle, juce::Slider& s) {
+    const auto& c = Colours::now(); const float mid = (float) y + (float) h / 2, a = s.isEnabled() ? 1.f : .4f; const auto r = juce::Rectangle<float>((float) x - 7, mid - 3, (float) w + 14, 6);
+    g.setColour(c.line.withMultipliedAlpha(a)); g.fillRoundedRectangle(r, 3); g.setColour(c.ink.withMultipliedAlpha(a)); g.fillRoundedRectangle(r.withRight(at), 3); g.fillEllipse(at - 8, mid - 8, 16, 16);
+    if (s.isMouseOverOrDragging()) { g.setColour(c.ink.withAlpha(.18f)); g.fillEllipse(at - 12, mid - 12, 24, 24); }
+}
+void Look::fillTextEditorBackground(juce::Graphics& g, int w, int h, juce::TextEditor&) { g.setColour(Colours::now().back); g.fillRoundedRectangle(juce::Rectangle<float>(0, 0, (float) w, (float) h).reduced(1), 10); }
+void Look::drawTextEditorOutline(juce::Graphics& g, int w, int h, juce::TextEditor& t) { const auto& c = Colours::now(); g.setColour(t.isEnabled() ? c.line : c.line.withMultipliedAlpha(.5f)); g.drawRoundedRectangle(juce::Rectangle<float>(0, 0, (float) w, (float) h).reduced(1), 10, 1.5f); }
+
+static juce::TextLayout tip(const juce::String& s) { juce::AttributedString a; a.setJustification(juce::Justification::centredLeft); a.append(s, lettering(14), Colours::now().pickInk); juce::TextLayout l; l.createLayoutWithBalancedLineLengths(a, 340); return l; }
+juce::Rectangle<int> Look::getTooltipBounds(const juce::String& s, juce::Point<int> p, juce::Rectangle<int> area) { const auto l = tip(s); const int w = (int) std::ceil(l.getWidth()) + 20, h = (int) std::ceil(l.getHeight()) + 14; return juce::Rectangle<int>(p.x > area.getCentreX() ? p.x - w - 12 : p.x + 16, p.y > area.getCentreY() ? p.y - h - 6 : p.y + 20, w, h).constrainedWithin(area); }
+void Look::drawTooltip(juce::Graphics& g, const juce::String& s, int w, int h) { const auto r = juce::Rectangle<float>(0, 0, (float) w, (float) h); g.fillAll(Colours::now().pick); tip(s).draw(g, r.reduced(10, 7)); }
+
+std::unique_ptr<juce::FocusOutline> Look::createFocusOutlineForComponent(juce::Component&) {
+    struct P : juce::FocusOutline::OutlineWindowProperties {
+        juce::Rectangle<int> getOutlineBounds(juce::Component& c) override { return c.getScreenBounds().expanded(5); }
+        void drawOutline(juce::Graphics& g, int w, int h) override { g.setColour(kFocus); g.drawRoundedRectangle(juce::Rectangle<float>(0, 0, (float) w, (float) h).reduced(1.5f), 13, 3); }
+    };
+    return std::make_unique<juce::FocusOutline>(std::make_unique<P>());
+}
+
+Press::Press(const juce::String& label, std::function<void()> f) : juce::TextButton(label) { onClick = std::move(f); setMouseClickGrabsKeyboardFocus(false); setHasFocusOutline(true); setMouseCursor(juce::MouseCursor::PointingHandCursor); setTitle(label); }
+int Press::naturalWidth(int side) const { return widthOf(lettering(textSize, Weight::strong), getButtonText()) + side * 2 + 4; }
+
+static juce::TextLayout wrapped(const Words& w, int width) {
+    const auto& c = Colours::now(); juce::AttributedString a; a.setJustification(w.place); a.setWordWrap(juce::AttributedString::byWord); a.append(w.words, w.font, w.onHeader ? kInk : w.error ? c.error : w.dim ? c.dim : c.ink); juce::TextLayout l; l.createLayout(a, (float) width); return l;
+}
+int Words::heightFor(int width) const { return words.isEmpty() ? 0 : (int) std::ceil(wrapped(*this, width).getHeight()) + 2; }
+void Words::paint(juce::Graphics& g) { wrapped(*this, getWidth()).draw(g, getLocalBounds().toFloat()); }
+
+void prepareSlider(juce::Slider& s, const juce::String& name, double lo, double hi, double step) {
+    s.setSliderStyle(juce::Slider::LinearHorizontal); s.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0); s.setRange(lo, hi, step); s.setTitle(name); s.setWantsKeyboardFocus(true); s.setMouseClickGrabsKeyboardFocus(false); s.setHasFocusOutline(true); s.setScrollWheelEnabled(false); s.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+}

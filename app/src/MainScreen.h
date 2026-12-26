@@ -1,0 +1,42 @@
+// The whole window: the yellow header with the song's controls, the band styles, the parts, and undo below them.
+#pragma once
+#include "Boxes.h"
+#include "PartRow.h"
+
+class PlayButton : public juce::Button {
+public:
+    PlayButton(); bool playing = false; void paintButton(juce::Graphics&, bool, bool) override;
+};
+
+class Header : public juce::Component {
+public:
+    explicit Header(Session&);
+    void rebuild(); void refresh(); void moved();
+    int heightFor(int width) const; void resized() override; void paint(juce::Graphics& g) override { g.fillAll(kYellow); }
+    static int sideFor(int width) { return std::max({ 16, width * 3 / 100, (width - 1240) / 2 + width * 3 / 100 }); }
+    juce::ComboBox songs; Press open { "Open a song" }, save { "Save files" }, sound { "Sound output" };
+private:
+    void placeSections();
+    float titleSize(int width) const { return juce::jlimit(24.f, 38.f, (float) width * .044f); }
+    Session& session; std::vector<wb::Library::Entry> entries; juce::String title; PlayButton play; Press repeat { "Repeat section" }, compare { "Hear the original band" }, finished { "Hear as finished song" }; Words where { {}, lettering(16, Weight::heavy) };
+    juce::Component strip; juce::Viewport stripView; std::vector<std::unique_ptr<Press>> sections; int lit = -1; Words name { {}, lettering(30, Weight::title) };
+};
+
+class MainScreen : public juce::Component, public juce::FileDragAndDropTarget, private Session::Listener, private juce::Timer {
+public:
+    explicit MainScreen(Session&);
+    ~MainScreen() override;
+    void resized() override; void paint(juce::Graphics& g) override; bool keyPressed(const juce::KeyPress& k) override { return shortcut(k); }
+    bool shortcut(const juce::KeyPress&);
+    bool isInterestedInFileDrag(const juce::StringArray&) override { return true; } void filesDropped(const juce::StringArray&, int, int) override;
+    void fileDragEnter(const juce::StringArray&, int, int) override { dropping = true; repaint(); } void fileDragExit(const juce::StringArray&) override { dropping = false; repaint(); } void paintOverChildren(juce::Graphics&) override;
+    void lookChanged();                                         // Windows went from light to dark or back
+    void take(const juce::StringArray& files);
+private:
+    void songOpened() override; void songChanged() override; void soundsChanged() override; void moved() override; void said(const juce::String&) override; void timerCallback() override;
+    void showBox(std::unique_ptr<Box>); void layPage(); void startAgainLabel(); void toggleRow(int id); void showMessage();
+    Session& session; Header header; juce::TooltipWindow tips { this, 600 };
+    struct Page : juce::Component {} page; juce::Viewport view; Words stylesHeading { "Band style", lettering(18, Weight::heavy) }, stylesNote { "One press changes every instrument. You can still pick each sound yourself below.", lettering(14), true };
+    std::vector<std::unique_ptr<Press>> styles; std::vector<std::unique_ptr<PartRow>> rows; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
+    juce::String message; Words messageText { {}, lettering(15, Weight::strong) }; Press messageClose { "Close" }; std::unique_ptr<Box> box; bool dropping = false, sure = false; wb::fs::path openFolder; int openPart = 0;
+};
