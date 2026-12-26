@@ -51,7 +51,7 @@ if(WORKBENCH_APP)
   file(GLOB APP_SOURCES CONFIGURE_DEPENDS app/src/*.cpp app/src/*.h)
   add_custom_target(rate_rule ALL COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tools/rate-rule.cmake COMMENT "Checking that nothing can change a sample rate")
 
-  juce_add_gui_app(SongWorkbench PRODUCT_NAME "Song Workbench" COMPANY_NAME "Song Workbench" VERSION ${PROJECT_VERSION})
+  juce_add_gui_app(SongWorkbench PRODUCT_NAME "Song Workbench" COMPANY_NAME "Song Workbench" VERSION ${PROJECT_VERSION} ICON_BIG "${CMAKE_SOURCE_DIR}/app/assets/icon.png")
   file(GLOB APP_ASSETS CONFIGURE_DEPENDS app/assets/*.txt app/assets/fonts/*.ttf)
   juce_add_binary_data(app_assets SOURCES ${APP_ASSETS})
   file(GLOB APP_FONTS CONFIGURE_DEPENDS app/assets/fonts/*.ttf)

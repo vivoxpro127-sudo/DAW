@@ -1,0 +1,91 @@
+# Stage 2: moved over
+
+Every line of the [checklist](../stage-1/1-current-abilities.md) now has a working match in the Windows program. Nothing was removed.
+
+**How it was checked.** 28 automatic tests, run both as Linux and as Windows code, plus the Windows program itself, used by mouse and keyboard in Wine (software that runs Windows programs on Linux). **It has not yet run on a real Windows computer or a real sound card.**
+
+| Word | Meaning |
+|---|---|
+| dB | Unit of level. A difference "80 dB below the music" is one ten-thousandth of its size |
+| Sole use | The Windows mode that gives one program the sound card to itself |
+| Low-delay driver | Steinberg's driver system (ASIO), supplied by the sound card's maker |
+
+## Checklist
+
+| Group | Result |
+|---|---|
+| A. Songs | Works. A5 with real dragging from Windows' file window is for you to check; the same steps were tested by opening files with the program |
+| B. Playing | Works through a pretend low-delay driver. Sole use cannot be tested here (see below) |
+| C. Parts | Works. "Megabytes loaded" (C10) has no counterpart, because nothing is downloaded |
+| D. Note editor | Works |
+| E. Keyboard and mouse | Works |
+| F. Saving | Works. You can also choose 16, 24 or 32-bit, and a folder instead of a ZIP |
+| G. Sound | Matches, with the measured differences below |
+| H. The 26 sounds | All 26 match |
+| I. Look | Works, except the lettering (I2): Windows' own Segoe UI is used for now |
+
+## How close the sound is, at 48,000
+
+| Compared | Difference |
+|---|---|
+| Each of the 26 sounds, against `engine.js` | None that the file can hold |
+| Single parts mixed, against Chromium | 130 to 147 dB below the music |
+| Whole mix, against Chromium | 80 dB below the music |
+| What you hear, against the file you save, in the Windows program | 128 dB below the music, which is 24-bit rounding |
+
+**Known differences, all explained**
+
+1. **Whole mix, 80 dB below.** The browser rounds one sum inside its compressors differently. It cannot be heard.
+2. **First 0.05 seconds of a saved song.** The browser starts its compressors unsettled, so its opening is quieter (peak about 6 dB lower). Here they start settled, so the saved song equals what you hear.
+3. **End of a fading echo.** The browser drops the last thousandth of a second. This program does not.
+4. **Synths are centred.** This was your decision. The old placement is a tick box under "Sound output".
+
+## What is different on purpose
+
+| Change | Why |
+|---|---|
+| The other approved faults are fixed | See [the list](../stage-1/2-faults.md) |
+| New fault F12, fixed | The web page put notes in the wrong place when a MIDI file held certain extra messages from hardware |
+| "Sound output" button | Choose the card. Also holds the two switches: match the original band's loudness, place synths as before |
+| "Hear as finished song" button | Plays with the final loudness step, so it equals the saved file |
+| Low-delay drivers are timed for about 1.3 seconds, in silence, the first time you press Play | Some accept a rate and run at another. If so, nothing is played and you are told |
+| The top bar stays in view when you scroll | So Play is always there |
+| The sound card is handed back 15 seconds after you stop | Other programs are silent while this one has sole use |
+
+## Not finished or not proven
+
+- **Sole use has never been tried with real sound.** Wine lacks it. The program correctly refused and said why.
+- **No real low-delay driver has been tried**, only a pretend one that records what it is sent.
+- **The full mix has not been compared with a song you saved** from the web page. That needs the ZIP below.
+- **Building with Microsoft's own tools is untried.** The supplied program was built on Linux. The makers of JUCE officially support only Microsoft's tools, so a lightly adjusted private copy was used.
+- **No installer yet.** It is a folder you copy. The installer comes at the end, as in your brief.
+
+## Listen for these
+
+1. Play Highlighter from the start. Any clicks, gaps or crackle?
+2. Play the same section here and on the web page. The synths should sit in the middle here; everything else should sound the same.
+3. "Repeat section": is the join smooth?
+4. Change a sound while playing. Does it swap without a click?
+5. Drag Volume, Tone, Space and Pump while playing. Smooth?
+6. "Hear the original band" with your WAV: does it start together with the vocals, and is it equally loud?
+7. "Hear as finished song", then save and play the saved WAV elsewhere. The same?
+8. Unplug the sound card while playing. You should get a message, not a frozen program.
+
+## Outside pieces and cost
+
+Nothing was bought.
+
+| Piece | Cost and terms |
+|---|---|
+| JUCE 9.0.7 (window and sound card) | Free while you earn under $20,000 a year from it, or if the source is public under AGPLv3 |
+| ASIO parts, inside JUCE | Free under Steinberg's terms |
+| Exact maths functions (Sun's `fdlibm`, as adapted for Chrome) | Free. Notice shown under About |
+| Compressor method from Chrome | Free (BSD). Notice shown under About |
+| Runtime parts of the Linux build (MinGW-w64, GCC) | Free. Notice shown under About |
+
+## Needed from you
+
+1. Your vocals and original band as WAV.
+2. A ZIP saved from the web page, with Highlighter unchanged and all four boxes ticked.
+3. Your computer and sound card models.
+4. GitHub access for the Claude app, so the work is stored safely.

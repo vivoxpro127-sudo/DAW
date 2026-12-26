@@ -57,6 +57,11 @@ void Look::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::
 void Look::drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) {
     const auto* p = dynamic_cast<Press*>(&b); const bool header = p && p->onHeader, on = b.getToggleState(); const auto& c = Colours::now();
     g.setColour((on ? (header ? juce::Colours::white : c.pickInk) : header ? kInk : c.ink).withMultipliedAlpha(b.isEnabled() ? 1.f : .4f)); g.setFont(lettering(p ? p->textSize : 15, Weight::strong));
+    if (p && p->arrow != 0) {       // drawn, not written, because not every typeface has arrows
+        const float w = (float) p->textSize * .62f, gap = 6, words = (float) widthOf(lettering(p->textSize, Weight::strong), b.getButtonText()), x = ((float) b.getWidth() - w - gap - words) / 2, y = (float) b.getHeight() / 2, tip = p->arrow < 0 ? x : x + words + gap + w, base = tip - (float) p->arrow * w;
+        juce::Path t; t.addTriangle(tip, y, base, y - w * .58f, base, y + w * .58f); g.fillPath(t);
+        g.drawText(b.getButtonText(), juce::Rectangle<float>(p->arrow < 0 ? x + w + gap : x, 0, words + 2, (float) b.getHeight()), juce::Justification::centredLeft, false); return;
+    }
     g.drawText(b.getButtonText(), b.getLocalBounds().reduced(p && p->quiet ? 4 : 6, 0), juce::Justification::centred, true);
 }
 void Look::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool over, bool) {
@@ -95,7 +100,7 @@ std::unique_ptr<juce::FocusOutline> Look::createFocusOutlineForComponent(juce::C
 }
 
 Press::Press(const juce::String& label, std::function<void()> f) : juce::TextButton(label) { onClick = std::move(f); setMouseClickGrabsKeyboardFocus(false); setHasFocusOutline(true); setMouseCursor(juce::MouseCursor::PointingHandCursor); setTitle(label); }
-int Press::naturalWidth(int side) const { return widthOf(lettering(textSize, Weight::strong), getButtonText()) + side * 2 + 4; }
+int Press::naturalWidth(int side) const { return widthOf(lettering(textSize, Weight::strong), getButtonText()) + side * 2 + 4 + (arrow != 0 ? juce::roundToInt(textSize * .62f) + 6 : 0); }
 
 static juce::TextLayout wrapped(const Words& w, int width) {
     const auto& c = Colours::now(); juce::AttributedString a; a.setJustification(w.place); a.setWordWrap(juce::AttributedString::byWord); a.append(w.words, w.font, w.onHeader ? kInk : w.error ? c.error : w.dim ? c.dim : c.ink); juce::TextLayout l; l.createLayout(a, (float) width); return l;

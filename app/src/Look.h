@@ -40,7 +40,7 @@ private:
 // A button that keeps its pressed look (aria-pressed on the page). On the yellow header it stays white.
 struct Press : juce::TextButton {
     explicit Press(const juce::String& label = {}, std::function<void()> f = {});
-    bool onHeader = false; float textSize = 15; bool quiet = false;
+    bool onHeader = false; float textSize = 15; bool quiet = false; int arrow = 0;   // arrow: -1 draws one before the words, 1 after
     int naturalWidth(int side = 14) const;
 };
 struct Words : juce::Component {                                // plain text that wraps

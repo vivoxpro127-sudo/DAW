@@ -14,7 +14,7 @@ juce::Colour partColour(const Part& p) { return juce::Colour(startFor(p.role).co
 NoteEditor::NoteEditor(Session& s, int partId) : session(s), id(partId), isDrums(s.song().find(partId)->isDrums()), isVoice(s.song().find(partId)->role == Role::voice),
     hint(isDrums ? "Drag a hit to move it. Double-click an empty spot to add one. Drag across empty space to choose several." : "Drag a note to move it, or its right edge to change its length. Double-click an empty spot to add one. Drag across empty space to choose several.", lettering(14), true) {
     const juce::String name = text(part()->name);
-    earlier.setButtonText(text("\xe2\x97\x80 Earlier")); later.setButtonText(text("Later \xe2\x96\xb6")); snapButton.setButtonText("Snap to beat"); remove.setButtonText("Delete"); softer.setButtonText("Softer"); louder.setButtonText("Louder");
+    earlier.setButtonText("Earlier"); earlier.arrow = -1; later.setButtonText("Later"); later.arrow = 1; snapButton.setButtonText("Snap to beat"); remove.setButtonText("Delete"); softer.setButtonText("Softer"); louder.setButtonText("Louder");
     for (auto* b : { &earlier, &later, &snapButton, &remove, &softer, &louder }) { b->textSize = 14; b->setTitle(b->getButtonText()); addAndMakeVisible(b); }
     earlier.setTitle("Earlier"); later.setTitle("Later"); earlier.onClick = [this] { go(-bars); }; later.onClick = [this] { go(bars); };
     snap = !isVoice; snapButton.setToggleState(snap, juce::dontSendNotification); snapButton.onClick = [this] { snap = !snap; snapButton.setToggleState(snap, juce::dontSendNotification); }; snapButton.setTooltip("Notes move in whole steps, a quarter of a beat each");
