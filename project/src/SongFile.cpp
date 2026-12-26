@@ -87,12 +87,13 @@ static Source readSource(const Json& j) {
     return s;
 }
 
+static const char* const toFindNames[] = { "speed", "key", "sections", "lining up" };
 Json writeProject(const Song& s) {
     Json j = Json::makeObject(); j.set("program", "Song Workbench").set("version", kProjectVersion).set("title", s.title); if (!s.builtIn.empty()) j.set("builtIn", s.builtIn);
     j.set("sampleRate", s.rate > 0 ? Json(s.rate) : Json());
     Json speeds = Json::makeList(); for (auto& t : s.timing.changes()) { Json x = Json::makeObject(); x.set("bar", t.bar + 1).set("beatsPerMinute", t.bpm).set("beatsPerBar", t.beats).set("beatUnit", t.unit); speeds.add(std::move(x)); } j.set("speed", speeds);
     j.set("firstBarStartsAt", s.timing.start()); if (s.key.known()) j.set("key", s.key.name());
-    Json guesses = Json::makeList(); if (s.guessedSpeed) guesses.add("speed"); if (s.guessedKey) guesses.add("key"); if (s.guessedSections) guesses.add("sections"); if (!guesses.list().empty()) j.set("guessed", guesses); if (s.unheard) j.set("stillToBeWorkedOut", true);
+    Json guesses = Json::makeList(); if (s.guessedSpeed) guesses.add("speed"); if (s.guessedKey) guesses.add("key"); if (s.guessedSections) guesses.add("sections"); if (!guesses.list().empty()) j.set("guessed", guesses); if (s.toFind) { Json l = Json::makeList(); for (int i = 0; i < 4; i++) if (s.toFind >> i & 1) l.add(toFindNames[i]); j.set("stillToBeWorkedOut", l); }
     j.set("wholeSongCompressors", s.compressors).set("wholeSongVolume", s.volume).set("finalLoudness", s.finish);
     j.set("seconds", s.seconds); j.set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original");
     Json secs = Json::makeList(); for (auto& q : s.sections) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("name", q.name); secs.add(std::move(x)); } j.set("sections", secs);
@@ -113,7 +114,7 @@ Song readProject(const Json& j) {
     if (j["program"].text() != "Song Workbench" || !j["parts"].isList()) throw FileError("This is not a Song Workbench project.");
     if (j["version"].number() > kProjectVersion) throw FileError("This project was made by a newer version of the program. Please update the program to open it.");
     Song s; s.title = j["title"].text(); s.builtIn = j["builtIn"].text(); s.rate = j["sampleRate"].number(); { std::vector<Tempo> c; for (auto& t : j["speed"].list()) c.push_back({ (int) within(t["bar"], 1, 1, 1e6) - 1, within(t["beatsPerMinute"], 120, 0, 1e6), (int) within(t["beatsPerBar"], 4, 0, 1000), (int) within(t["beatUnit"], 4, 0, 1000) }); s.timing = Timing(within(j["firstBarStartsAt"], 0, 0, 3600), std::move(c)); }
-    keyFrom(j["key"].text(), s.key); for (auto& g : j["guessed"].list()) { if (g.text() == "speed") s.guessedSpeed = true; if (g.text() == "key") s.guessedKey = true; if (g.text() == "sections") s.guessedSections = true; } s.unheard = j["stillToBeWorkedOut"].truthy();
+    keyFrom(j["key"].text(), s.key); for (auto& g : j["guessed"].list()) { if (g.text() == "speed") s.guessedSpeed = true; if (g.text() == "key") s.guessedKey = true; if (g.text() == "sections") s.guessedSections = true; } for (auto& g : j["stillToBeWorkedOut"].list()) for (int i = 0; i < 4; i++) if (g.text() == toFindNames[i]) s.toFind |= 1 << i;
     s.compressors = !j.has("wholeSongCompressors") || j["wholeSongCompressors"].truthy(); s.finish = !j.has("finalLoudness") || j["finalLoudness"].truthy(); s.volume = within(j["wholeSongVolume"], 0, -60, 24); s.seconds = j["seconds"].number();
     s.placement = j["synthPlacement"].text() == "original" ? Placement::original : Placement::balanced;
     for (auto& q : j["sections"].list()) s.sections.push_back({ std::max(0, (int) q["bar"].number(1) - 1), q["name"].text() });

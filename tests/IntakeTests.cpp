@@ -22,3 +22,63 @@ TEST("Dropped files: names from Suno, the notebook and other tools") {
     CHECK_SAME(titleFrom("Night Drive Stems (1)"), "Night Drive"); CHECK_SAME(titleFrom("Night_Drive_stems"), "Night Drive"); CHECK_SAME(titleFrom("My Song (Live) (stems)"), "My Song (Live)"); CHECK_SAME(titleFrom("stems"), "");
     CHECK_SAME(titleFrom(std::vector<std::string> { "Night Drive (Vocals).wav", "Night Drive (Drums).wav", "Night Drive.wav" }), "Night Drive"); CHECK_SAME(titleFrom(std::vector<std::string> { "Bass.wav", "Bass 2.wav", "Drums.wav" }), ""); CHECK_SAME(titleFrom(std::vector<std::string> { "Song - drums.wav", "Song - drone.wav" }), "Song");
 }
+
+#include "Detect.h"
+#include "Import.h"
+#include "Fingerprint.h"
+#include "MixRules.h"
+
+fs::path makeWav(const fs::path&, double rate, double seconds, double level, double hz, int channels); Song smallSong();
+namespace {
+struct Room { fs::path p; Room() { static int n = 0; p = fs::temp_directory_path() / ("workbench-intake-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n)); fs::create_directories(p); } ~Room() { std::error_code e; fs::remove_all(p, e); } };
+void put(const fs::path& p, const std::string& s) { fs::create_directories(p.parent_path()); std::ofstream(p, std::ios::binary) << s; }
+std::string messageOf(const std::function<void()>& f) { try { f(); } catch (const std::exception& e) { return e.what(); } return "no message"; }
+bool holds(const std::string& s, const std::string& part) { const bool yes = s.find(part) != std::string::npos; if (!yes) std::printf("    looked for \"%s\" in \"%s\"\n", part.c_str(), s.c_str()); return yes; }
+std::string joined(const std::vector<std::string>& v) { std::string s; for (auto& x : v) s += x + "\n"; return s; }
+std::string parts(const Song& s) { std::string o; for (auto& p : s.parts) o += p.name + "=" + startFor(p.role).id + (p.muted ? " muted" : "") + (p.spare ? " spare" : "") + (p.notes ? " notes" : "") + (p.sources.size() > 1 ? " x" + std::to_string(p.sources.size()) : "") + "|"; return o; }
+std::string bytesOf(const std::vector<uint8_t>& v) { return { v.begin(), v.end() }; }
+int countsAsStemsAre(const Song& s) { return (int) std::count_if(s.parts.begin(), s.parts.end(), [](auto& p) { return countsAsStem(p); }); }
+std::string firstFlac() { std::string best; for (auto& f : fs::directory_iterator(TEST_DATA "/flac")) if (f.path().extension() == ".flac") try { if (readRecordingInfo(f.path()).rate == 44100) return f.path().filename().string(); } catch (const std::exception&) {} return best; }
+Song oneTrack(const char* name, Role r, double bpm, double off = 0) { Song s; s.timing = Timing(bpm); Part p; p.id = 1; p.name = name; p.role = r; std::vector<Note> n; Random q(4); for (int i = 0; i < 40; i++) n.push_back({ i * 2. + off * q.next(), 1, 40. + i % 7, 90 }); p.notes = makeNotes(n); s.parts = { p }; s.seconds = 20; return s; }
+}
+
+TEST("Dropped songs: a ZIP from the notebook, with everything in it") {
+    Room t; const Library lib(t.p / "songs", t.p / "none"); const fs::path in = t.p / "in"; fs::create_directories(in); const auto wav = [&](const char* name, double hz, double seconds = 3) { return readWhole(makeWav(in / name, 48000, seconds, .1, hz, 2)); };
+    const fs::path zip = t.p / "Night_Drive stems (2).zip"; { ZipWriter z(zip); z.add("stems/vocals.wav", wav("a.wav", 440)); z.add("stems/drums.wav", wav("b.wav", 100)); z.add("stems/bass.wav", wav("c.wav", 60)); z.add("stems/other.wav", wav("d.wav", 700, 2.5)); z.add("stems/instrumental.wav", wav("e.wav", 800)); z.add("stems/about.json", "{\"x\":1}");
+        z.add("stems finer/drums.wav", wav("f.wav", 101)); z.add("stems finer/bass.wav", wav("c.wav", 60)); z.add("stems finer/other.wav", wav("g.wav", 900)); z.add("stems finer/guitar.wav", wav("h.wav", 330)); z.add("stems finer/piano.wav", wav("i.wav", 520)); z.add("original.wav", wav("j.wav", 1000)); z.add("warped/vocals.wav", "nonsense"); z.add("cover.jpg", "xx"); z.add("mix.mp3", "xx");
+        std::string beats, bars; for (int i = 0; i < 60; i++) { beats += (i ? "," : "") + std::to_string(.3 + i * .5); if (i % 3 == 1) bars += (bars.empty() ? "" : ",") + std::to_string(.3 + i * .5); } z.add("analysis.json", "{\"bpm\":120,\"key\":\"F# minor\",\"beats_s\":[" + beats + "],\"downbeats_s\":[" + bars + "]}"); z.finish(); }
+    const Delivery d = lookAt({ zip }); CHECK_SAME(d.title, "Night Drive"); CHECK(d.whole.empty()); CHECK_SAME(d.describe(), "10 stems, the original mix and 1 file that cannot be used"); int told = 0; const Opened o = importSong(lib, d, "", [&](const std::string&) { told++; });
+    CHECK_SAME(parts(o.song), "Vocals=voice|Drums=drums x2|Bass=bass|Other=other|Guitar (finer)=guitar muted spare|Piano (finer)=keys muted spare|Instrumental=other muted spare|Rest (finer)=other muted spare|"); CHECK(told > 10);
+    const std::string said = joined(o.messages); CHECK(holds(said, "mix.mp3") && holds(said, "cover.jpg") && holds(said, "bass.wav\xe2\x80\x9d is already") && holds(said, "start muted")); CHECK(said.find("about.json") == std::string::npos && said.find("warped") == std::string::npos);
+    CHECK(o.song.rate == 48000 && o.song.seconds == 3 && o.song.hasOriginal && o.song.originalIsWhole && !o.song.compressors && !o.song.finish && !o.song.matchOriginal); CHECK_SAME(o.song.parts[1].sources[1].label, "Finer split"); CHECK_SAME(o.song.parts[1].sources[0].label, "First version");
+    CHECK_NEAR(o.song.timing.bpm(), 120, 1e-9); CHECK(o.song.timing.beats() == 3); CHECK_NEAR(o.song.timing.start(), .8, 1e-5); CHECK(o.song.guessedSpeed && o.song.guessedKey && o.song.key == (Key { 6, true })); CHECK(o.song.toFind == (Song::findSections | Song::findPlaces));
+    CHECK(readWhole(o.folder / "Originals/drums.wav") == readWhole(in / "b.wav") && readWhole(o.folder / "Originals/drums 2.wav") == readWhole(in / "f.wav")); int count = 0; for (auto& f : fs::directory_iterator(o.folder / "Originals")) { count++; CHECK(f.path().extension() == ".wav"); } CHECK(count == 10);
+    CHECK(lib.open(o.folder).song == o.song); CHECK(countsAsStemsAre(o.song) == 4);
+}
+
+TEST("Dropped songs: refusals, note files for each stem, adding to an open song") {
+    Room t; const Library lib(t.p / "songs", t.p / "none"); const fs::path in = t.p / "Loose"; fs::create_directories(in);
+    makeWav(in / "Tune (Vocals).wav", 44100, 2, .1, 440, 1); makeWav(in / "Tune (Bass).wav", 44100, 2.5, .1, 60, 2); makeWav(in / "Tune (Drums).wav", 48000, 2, .1, 100, 2); makeWav(in / "Tune (Synth).wav", 44100, 2, .1, 500, 2); fs::copy_file(TEST_DATA "/flac/" + firstFlac(), in / "Tune (Strings).flac"); put(in / "Tune (Brass).wav", "RIFFxxxxWAVEjunk");
+    put(in / "Tune (Bass).mid", bytesOf(writeNoteFile(oneTrack("x", Role::bass, 97)))); put(in / "Tune (Guitar).mid", bytesOf(writeNoteFile(oneTrack("y", Role::guitar, 97))));
+    Delivery d = lookAt({ in }); Opened o = importSong(lib, d, "Mine"); std::string said = joined(o.messages); CHECK(holds(said, "Drums).wav\xe2\x80\x9d was left out: it has 48,000")); CHECK(holds(said, "Brass).wav\xe2\x80\x9d was left out")); CHECK(holds(said, "44,100, which most")); CHECK(holds(said, "Notes were found for 1 stem.")); CHECK(holds(said, "the notes for Guitar, so"));
+    CHECK_SAME(o.song.title, "Mine"); CHECK(o.song.rate == 44100); CHECK_SAME(parts(o.song), "Vocals=voice|Bass=bass notes|Synth=synth|Strings=strings|Guitar=guitar muted notes|"); CHECK_NEAR(o.song.timing.bpm(), 97, 1e-9); CHECK(!o.song.guessedSpeed && !(o.song.toFind & Song::findSpeed)); CHECK(!o.song.hasOriginal);
+    // adding later: an original, a new stem, and a second bass
+    const fs::path more = t.p / "more"; fs::create_directories(more); makeWav(more / "Bass.wav", 44100, 2, .1, 61, 2); makeWav(more / "Flute.wav", 44100, 4, .1, 800, 2); makeWav(more / "Original mix.wav", 44100, 4, .1, 800, 2); makeWav(more / "Piano.wav", 32000, 4, .1, 800, 2);
+    const Added a = importInto(o.folder, o.song, lookAt({ more / "Bass.wav", more / "Flute.wav", more / "Original mix.wav", more / "Piano.wav" })); said = joined(a.messages); CHECK(holds(said, "another version of Bass") && holds(said, "Piano.wav\xe2\x80\x9d was left out: it has 32,000")); CHECK(a.song.hasOriginal && a.song.parts[1].sources.size() == 2 && a.song.parts.back().role == Role::woodwind && a.song.seconds == 4); CHECK(a.song.timing == o.song.timing);
+    CHECK(holds(joined(importInto(o.folder, a.song, lookAt({ more / "Bass.wav" })).messages), "already in this song")); const Added v = importVersion(o.folder, a.song, a.song.parts[0].id, more / "Flute.wav"); CHECK(v.song.parts[0].sources.size() == 2 && v.song.parts[0].chosen == 1 && v.song.parts[0].source().file == "Flute.wav"); CHECK(holds(messageOf([&] { importVersion(o.folder, a.song, a.song.parts[0].id, more / "Piano.wav"); }), "32,000"));
+    // notes that ignore the beat do not decide the speed, but still sound at their own moments
+    const fs::path free = t.p / "free"; fs::create_directories(free); makeWav(free / "bass.wav", 48000, 10, .1, 60, 2); makeWav(free / "vocals.wav", 48000, 10, .1, 600, 2); const Song loose = oneTrack("z", Role::bass, 120, 4); put(free / "bass.mid", bytesOf(writeNoteFile(loose))); o = importSong(lib, lookAt({ free }), ""); CHECK(o.song.toFind == Song::findAll); CHECK_NEAR(o.song.timing.seconds((*o.song.parts[1].notes)[7].start), loose.timing.seconds((*loose.parts[0].notes)[7].start), .002); CHECK_SAME(o.song.title, "free");
+    // things that cannot work
+    put(t.p / "a.mp3", "x"); CHECK(holds(messageOf([&] { lookAt({ t.p / "a.mp3" }); }), "MP3")); put(t.p / "a.txt", "x"); CHECK(holds(messageOf([&] { lookAt({ t.p / "a.txt" }); }), "Nothing in there")); put(t.p / "b.zip", "x"); CHECK(holds(messageOf([&] { lookAt({ t.p / "b.zip" }); }), "not a ZIP")); const size_t songs = lib.songs().size(); put(t.p / "vocals.wav", "x"); CHECK(holds(messageOf([&] { importSong(lib, lookAt({ t.p / "vocals.wav" }), ""); }), "None of the recordings")); CHECK(lib.songs().size() == songs); int left = 0; for (auto& f : fs::directory_iterator(t.p / "songs")) { (void) f; left++; } CHECK(left == (int) songs);
+    BuildControl stop; stop.cancelled = true; bool stopped = false; try { importSong(lib, lookAt({ more }), "", {}, &stop); } catch (const BuildCancelled&) { stopped = true; } CHECK(stopped && lib.songs().size() == songs);
+    // a project, packed or as a folder, and note files alone
+    CHECK(lookAt({ o.folder }).whole == o.folder / "project.json"); { ZipWriter z(t.p / "p.zip"); z.add("free/project.json", readWhole(o.folder / "project.json")); for (auto& f : fs::directory_iterator(o.folder / "Originals")) z.add("free/Originals/" + textFrom(f.path().filename()), readWhole(f.path())); z.finish(); } Song again = importSong(lib, lookAt({ t.p / "p.zip" }), "").song; CHECK(again == o.song);
+    const Opened notes = importSong(lib, lookAt({ in / "Tune (Bass).mid", in / "Tune (Guitar).mid" }), ""); CHECK_SAME(parts(notes.song), "Bass=bass notes|Guitar=guitar notes|"); CHECK(notes.song.compressors && notes.song.finish && !notes.song.toFind); CHECK_SAME(notes.song.title, "Tune");
+}
+
+TEST("Time: bars from uneven, missing and doubled beats") {
+    Random q(3); std::vector<double> b; for (int i = 0; i < 500; i++) if (i % 37 != 5) { b.push_back(.41 + i * 60 / 131. + (q.next() - .5) * .024); if (i % 90 == 7) b.push_back(b.back() + .08); } Timing t = timingFromBeats(b, 0, 4); CHECK(t.steady()); CHECK_NEAR(t.bpm(), 131, 1e-9); CHECK_NEAR(t.start(), .41, .004);
+    b.clear(); for (int i = 0; i < 400; i++) b.push_back(20.2 + i * 60 / 97.4); t = timingFromBeats(b, 2, 3); CHECK(t.beats() == 3 && t.steady()); CHECK_NEAR(t.bpm(), 97.4, 1e-9); CHECK(t.start() < 3 * 60 / 97.4); CHECK_NEAR(t.secondsOfBar(t.barAt(b[2] + .01)), b[2], .003);      // counted back to the start of the recording
+    std::vector<double> real; double at = .2; b.clear(); for (int i = 0; i < 480; i++) { real.push_back(at); b.push_back(at + (q.next() - .5) * .02); at += 60 / (100 + 5 * std::sin(i / 40.)); } t = timingFromBeats(b, 0, 4); CHECK(!t.steady()); double worst = 0; for (int i = 0; i < 119; i++) worst = std::max(worst, std::abs(t.secondsOfBar(i) - real[(size_t) i * 4])); std::printf("    drifting: bar lines within %.0f ms, %d speeds for 120 bars\n", worst * 1000, (int) t.changes().size()); CHECK(worst < .016); CHECK(t.changes().size() < 90);
+    b.clear(); at = .5; for (int i = 0; i < 400; i++) { b.push_back(at); at += 60 / (i < 200 ? 90. : 135.); } t = timingFromBeats(b, 0, 4); CHECK_NEAR(t.at(10).bpm, 90, .1); CHECK_NEAR(t.at(90).bpm, 135, .1); CHECK_NEAR(t.secondsOfBar(90), b[360], .01); CHECK(timingFromBeats({ 1, 2, 3 }, 0, 4) == Timing()); CHECK(timingFromBeats(std::vector<double>(50, 1.), 0, 4) == Timing());
+}

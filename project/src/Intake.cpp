@@ -88,7 +88,7 @@ std::vector<Known> recognise(const std::vector<std::string>& paths) {
         if (end == ".json") { k.what = name == "project.json" ? What::project : name == "about.json" ? What::ignored : name == "analysis.json" ? What::analysis : What::songFile; continue; }
         if (end == ".mp3" || end == ".m4a" || end == ".aac" || end == ".ogg" || end == ".opus" || end == ".wma") { k.what = What::lossy; continue; }
         if (end == ".mid" || end == ".midi") k.what = What::notes; else if (end == ".wav" || end == ".wave" || end == ".flac") k.what = What::stem; else continue;
-        k.set = ("/" + p).find("/stems finer/") != std::string::npos; words[i] = wordsOf(stemOf(lastPart(paths[i]))); named.push_back(i);
+        { std::string f = paths[i].substr(0, paths[i].size() - lastPart(paths[i]).size()); if (!f.empty()) f.pop_back(); k.from = lastPart(f); } words[i] = wordsOf(stemOf(lastPart(paths[i]))); named.push_back(i);
     }
 
     // The song's title is often part of every name, and may itself hold a word like "bass". Try leaving out what pairs of
@@ -118,8 +118,16 @@ std::vector<Known> recognise(const std::vector<std::string>& paths) {
         k.role = (Role) kind; const size_t at = r.found.back().second; const bool simple = rest.size() <= 4 && kinds(r) == 1;
         if (simple) k.name = shown(rest); else { for (auto& [p, kd] : phrases()) if (kd == kind && at + p.size() <= rest.size() && std::equal(p.begin(), p.end(), rest.begin() + (std::ptrdiff_t) at)) { k.name = shown(p); break; } }
     }
+    // The same names again in another folder: another split of the same song.
+    std::map<std::string, std::vector<size_t>> folders; for (size_t i : named) if (out[i].what == What::stem || out[i].what == What::band) { const auto cut = paths[i].find_last_of('/'); folders[cut == std::string::npos ? "" : paths[i].substr(0, cut)].push_back(i); }
+    if (folders.size() > 1) {
+        const auto finer = [](const std::string& f) { return lower(f).find("finer") != std::string::npos; }; auto first = folders.begin();
+        for (auto f = folders.begin(); f != folders.end(); ++f) if (finer(f->first) != finer(first->first) ? finer(first->first) : f->second.size() > first->second.size()) first = f;
+        std::set<std::string> have; for (size_t i : first->second) have.insert(out[i].name); int sets = 0;
+        for (auto f = folders.begin(); f != folders.end(); ++f) { if (f == first) continue; const auto same = (size_t) std::count_if(f->second.begin(), f->second.end(), [&](size_t i) { return have.count(out[i].name) > 0; }); if (same * 2 >= f->second.size() || (same && finer(f->first))) { sets++; for (size_t i : f->second) out[i].set = sets; } else for (size_t i : f->second) have.insert(out[i].name); }
+    }
     // two parts with the same name get numbers
-    for (int set : { 0, 1 }) for (What what : { What::stem, What::notes }) { std::map<std::string, int> seen; for (auto& k : out) if (k.what == what && k.set == set) if (const int n = ++seen[k.name]; n > 1) k.name += " " + std::to_string(n); }
+    for (What what : { What::stem, What::notes }) { std::map<std::pair<int, std::string>, int> seen; for (auto& k : out) if (k.what == what) if (const int n = ++seen[{ k.set, k.name }]; n > 1) k.name += " " + std::to_string(n); }
     return out;
 }
 

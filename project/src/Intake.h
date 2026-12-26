@@ -10,7 +10,8 @@ enum class What { stem, whole, band, notes, songFile, project, analysis, lossy, 
 struct Known {
     What what = What::unknown; Role role = Role::other; bool sure = false;       // sure: the name says it
     std::string name;                                                            // to show, for a stem or for notes
-    int set = 0;                                                                 // 0: the main stems. 1: a second, finer set of the same song
+    int set = 0;                                                                 // 0: the main stems. Above 0: another set of the same song, from its own folder
+    std::string from;                                                            // that folder's name
 };
 // paths: with their folders, "/" between them. The answers are in the same order.
 std::vector<Known> recognise(const std::vector<std::string>& paths);

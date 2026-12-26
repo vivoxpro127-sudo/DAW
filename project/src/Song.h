@@ -71,7 +71,8 @@ struct Song {
     double rate = 0;                        // 0 until the first recording decides it
     Timing timing; double seconds = 0;
     Key key; std::vector<Section> sections;
-    bool guessedSpeed = false, guessedKey = false, guessedSections = false, unheard = false;       // worked out from the sound and not yet confirmed. unheard: still to be worked out
+    bool guessedSpeed = false, guessedKey = false, guessedSections = false;                 // worked out from the sound, and not yet confirmed
+    enum { findSpeed = 1, findKey = 2, findSections = 4, findPlaces = 8, findAll = 15 }; int toFind = 0;       // what still has to be worked out. Places: whether the stems line up
     std::vector<Part> parts;
     Source original; bool hasOriginal = false, matchOriginal = true;    // the original band, to compare with
     bool originalIsWhole = false;                                       // the original is the finished mix with its vocals, not only the band
@@ -97,6 +98,7 @@ struct Song {
 };
 
 std::vector<Note> evenNotes(const std::vector<Note>&, const Timing&);
+std::vector<Note> sameMoments(const std::vector<Note>&, const Timing& from, const Timing& to);      // the same notes, counted along other bars
 // Notes sorted by start, each with its own hidden number so that chosen notes stay chosen after undo.
 Notes makeNotes(std::vector<Note>);
 

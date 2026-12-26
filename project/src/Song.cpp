@@ -82,6 +82,12 @@ std::vector<Note> evenNotes(const std::vector<Note>& v, const Timing& t) {
     return o;
 }
 
+std::vector<Note> sameMoments(const std::vector<Note>& v, const Timing& from, const Timing& to) {
+    if (from == to) return v; std::vector<Note> o = v;
+    for (auto& n : o) { const double a = to.steps(from.seconds(n.start)), b = to.steps(from.seconds(n.start + n.length)); n.start = std::round(a * 1e5) / 1e5; n.length = std::max(1e-3, std::round((b - a) * 1e5) / 1e5); }
+    return o;
+}
+
 Notes makeNotes(std::vector<Note> v) {
     static std::atomic<uint32_t> last { 0 };
     std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.start < b.start; });

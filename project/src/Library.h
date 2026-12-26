@@ -48,8 +48,9 @@ public:
     const fs::path& root() const { return where; }
     std::vector<std::string> voiceWords() const;
 
+    fs::path newFolder(const std::string& title) const;                                     // throws FileError
+
 private:
-    fs::path newFolder(const std::string& title) const;
     void putVocals(const fs::path& folder, Song&, const fs::path& wav) const;
     void fillMissing(const fs::path& folder, Song&, const std::function<fs::path(const std::string&)>& find) const;
     fs::path where, supplied; std::function<bool(const fs::path&)> bin;

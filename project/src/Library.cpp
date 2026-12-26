@@ -130,7 +130,7 @@ void Library::addRecording(const fs::path& folder, Song& song, Source& source, c
     const WavInfo info = check(song, wav, what); std::error_code e; fs::create_directory(folder / "Originals", e);
     const std::string print = fingerprint(wav), stem = cleanName(textFrom(wav.stem())); std::string name;
     for (int i = 1; ; i++) {
-        name = (i == 1 ? stem : stem + " " + std::to_string(i)) + ".wav"; const fs::path to = folder / "Originals" / pathFrom(name);
+        name = (i == 1 ? stem : stem + " " + std::to_string(i)) + (ending(wav) == ".flac" ? ".flac" : ".wav"); const fs::path to = folder / "Originals" / pathFrom(name);
         if (fs::exists(to)) { if (fs::equivalent(to, wav, e) || fingerprint(to) == print) break; continue; }
         fs::path half = to; half += ".new";
         if (!fs::copy_file(wav, half, fs::copy_options::overwrite_existing, e)) throw FileError(what + ": the recording could not be copied into the project. The disk may be full.");
@@ -138,9 +138,10 @@ void Library::addRecording(const fs::path& folder, Song& song, Source& source, c
         fs::rename(half, to, e); if (e) throw FileError(what + ": the recording could not be copied into the project."); break;
     }
     // matched to the same loudness as the built-in parts. A value already in the song file is kept if it fits this file.
-    const WavAudio audio = readWav(folder / "Originals" / pathFrom(name)); const auto &l = audio.channels.front(), &r = audio.channels.back();
-    double loud = roundHalfUp(loudness(l.data(), r.data(), (int) l.size(), { info.rate }) * 10) / 10; if (source.measured && std::abs(source.loudness - loud) < .15) loud = source.loudness;
-    source = Source {}; source.kind = Source::Kind::recording; source.file = name; source.fingerprint = print; source.measured = loud > -69; source.loudness = source.measured ? loud : 0;
+    const auto audio = readRecording(folder / "Originals" / pathFrom(name));
+    double loud = roundHalfUp(loudness(*audio) * 10) / 10; if (source.measured && std::abs(source.loudness - loud) < .15) loud = source.loudness;
+    const bool own = source.ownLevel; const int64_t shift = source.shift; const std::string label = source.label;
+    source = Source {}; source.ownLevel = own; source.shift = shift; source.label = label; source.kind = Source::Kind::recording; source.file = name; source.fingerprint = print; source.measured = loud > -69; source.loudness = source.measured ? loud : 0;
     song.rate = info.rate; song.seconds = std::max(song.seconds, info.seconds());
 }
 
@@ -156,12 +157,12 @@ void Library::putVocals(const fs::path& folder, Song& s, const fs::path& wav) co
 
 void Library::fillMissing(const fs::path& folder, Song& s, const std::function<fs::path(const std::string&)>& find) const {
     const auto fill = [&](Source& r, const std::string& what) { if (!r.fingerprint.empty()) return; const fs::path f = find(r.file); std::error_code e; if (!f.empty() && fs::is_regular_file(f, e)) addRecording(folder, s, r, f, what); };
-    for (auto& p : s.parts) if (p.isRecording()) fill(p.source(), p.name);
+    for (auto& p : s.parts) for (auto& q : p.sources) if (q.kind == Source::Kind::recording) fill(q, p.name);
     if (s.hasOriginal) fill(s.original, "Original band");
 }
 
 static std::string missing(const Song& s) {
-    std::vector<std::string> names; for (auto& p : s.parts) if (p.isRecording() && p.source().fingerprint.empty()) names.push_back("\xe2\x80\x9c" + p.source().file + "\xe2\x80\x9d for " + p.name);
+    std::vector<std::string> names; for (auto& p : s.parts) for (auto& q : p.sources) if (q.kind == Source::Kind::recording && q.fingerprint.empty()) names.push_back("\xe2\x80\x9c" + q.file + "\xe2\x80\x9d for " + p.name);
     if (s.hasOriginal && s.original.fingerprint.empty()) names.push_back("\xe2\x80\x9c" + s.original.file + "\xe2\x80\x9d for the original band");
     if (names.empty()) return {};
     std::string t = "Song files do not contain recordings. Still needed as WAV: "; for (size_t i = 0; i < names.size(); i++) t += (i ? i + 1 == names.size() ? " and " : ", " : "") + names[i]; return t + ". Drop them onto the window.";
@@ -196,7 +197,7 @@ Opened Library::add(const Request& q, const std::function<void(const std::string
         Json j; try { j = Json::parse(text); } catch (const std::exception&) { throw FileError("That song file is damaged."); }
         project = j["program"].text() == "Song Workbench"; s = project ? readProject(j) : readOldSong(j).song;
         // a project's recordings are fetched again from beside it, so nothing is trusted by name alone
-        if (project) { s.builtIn.clear(); for (auto& p : s.parts) if (p.isRecording()) p.source().fingerprint.clear(); s.original.fingerprint.clear(); }
+        if (project) { s.builtIn.clear(); for (auto& p : s.parts) for (auto& q : p.sources) if (q.kind == Source::Kind::recording) q.fingerprint.clear(); s.original.fingerprint.clear(); }
     } else {
         const NoteFile f = readNoteFile({ text.begin(), text.end() }); s = songFrom(f, voiceWords());
         for (auto& i : f.ignored) o.messages.push_back(i);
@@ -232,11 +233,14 @@ Song Library::addTo(const fs::path& folder, Song s, const fs::path& vocals, cons
 
 int Library::missingFor(const Song& s, const fs::path& wav) {
     const std::string name = lower(textFrom(wav.filename()));
-    for (auto& p : s.parts) if (p.isRecording() && p.source().fingerprint.empty() && lower(p.source().file) == name) return p.id;
+    for (auto& p : s.parts) for (auto& q : p.sources) if (q.kind == Source::Kind::recording && q.fingerprint.empty() && lower(q.file) == name) return p.id;
     return s.hasOriginal && s.original.fingerprint.empty() && lower(s.original.file) == name ? 0 : -1;
 }
 Song Library::fill(const fs::path& folder, Song s, int missing, const fs::path& wav) const {
-    if (missing == 0) addRecording(folder, s, s.original, wav, "Original band"); else if (auto* p = s.find(missing)) addRecording(folder, s, p->source(), wav, p->name);
+    if (missing == 0) addRecording(folder, s, s.original, wav, "Original band"); else if (auto* p = s.find(missing)) {
+        Source* to = nullptr; for (auto& q : p->sources) if (q.kind == Source::Kind::recording && q.fingerprint.empty() && (!to || lower(q.file) == lower(textFrom(wav.filename())))) to = &q;
+        addRecording(folder, s, to ? *to : p->source(), wav, p->name);
+    }
     return s;
 }
 
