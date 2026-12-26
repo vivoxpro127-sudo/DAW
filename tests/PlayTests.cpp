@@ -49,6 +49,8 @@ TEST("Playing: what is heard matches what is saved") {
 TEST("Playing: repeat is seamless, exact, and follows the listener") {
     Folder f; Song s = smallSong(); Studio studio; Desk d(studio); d.open(s, f.p); settle(d); Player p { d, {}, {} };
     // the first section lasts two bars. Hearing it twice must put the second start exactly two bars after the first.
+    // while the first sound is on its way to the speakers, the position stays where play was pressed
+    d.setCardDelay(2000); d.seek(s.bar()); d.play(); for (int i = 0; i < 6; i++) { p.run(.01); CHECK(d.position() >= s.bar()); } d.pause(); p.run(.1); d.seek(0); d.setCardDelay(0); p.l.clear(); p.r.clear();
     d.setRepeat(true); d.play(); const double bars = 2 * s.bar(); p.run(4 * bars); const auto n = (size_t) roundHalfUp(bars * 48000), late = (size_t) d.mixer().delay() + 240;
     const double x = apart(p.l, late + 2 * n + 2400, p.l, late + n + 2400, n - 4800); std::printf("    second and third time differ by %.1f dB\n", x); CHECK(x < -60);
     const double before = p.step(bars * .5, bars * .9), turn = p.step(bars - .1 + (double) late / 48000, bars + .005 + (double) late / 48000), beat = p.step((double) late / 48000 - .002, (double) late / 48000 + .02); std::printf("    biggest jump %.4f, at the turn %.4f, on a first beat %.4f\n", before, turn, beat); CHECK(turn < std::max(before, beat) * 1.3); CHECK(d.playing()); CHECK(d.position() < bars);

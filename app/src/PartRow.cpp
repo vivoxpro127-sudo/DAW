@@ -43,7 +43,7 @@ PartRow::PartRow(Session& s, int part, std::function<void(int)> toggle) : id(par
     if (p.notes) {
         std::vector<SoundGroup> groups = soundGroups(); const std::string first = startFor(p.role).family; std::stable_sort(groups.begin(), groups.end(), [&](auto& a, auto& b) { return (a.prefix == first) > (b.prefix == first); }); int n = 0;
         for (auto& g : groups) { if (p.isDrums() != (std::string(g.prefix) == "drums-")) continue; sound.addSectionHeading(text(g.name)); for (auto& r : recipes()) { n++; if (std::string(r.id).rfind(g.prefix, 0) == 0) sound.addItem(text(r.name), (int) (&r - recipes().data()) + 1); } }
-        sound.setTitle(name + " sound"); sound.setHasFocusOutline(true); sound.setMouseClickGrabsKeyboardFocus(false); sound.onChange = [this] { const int i = sound.getSelectedId(); if (i > 0) session.editPart(id, [&](Part& q) { q.source().sound = recipes()[(size_t) i - 1].id; }); }; addAndMakeVisible(sound);
+        sound.setTitle(name + " sound"); sound.setHasFocusOutline(true); sound.onChange = [this] { const int i = sound.getSelectedId(); if (i > 0) session.editPart(id, [&](Part& q) { q.source().sound = recipes()[(size_t) i - 1].id; }); }; addAndMakeVisible(sound);
     }
     prepareSlider(volume, name + " volume", -24, 14, .5); link(volume, [](Part& q) -> double& { return q.volume; }); volume.setTooltip("Volume"); volume.setTextValueSuffix(" dB"); addAndMakeVisible(volume);
     for (auto* b : { &mute, &solo, &more }) { b->textSize = 14; addAndMakeVisible(b); }
@@ -99,7 +99,7 @@ void PartRow::resized() {
     r.removeFromTop(10); moreArea = {}; if (!open) return;
     moreArea = r.withTrimmedBottom(6); r = moreArea.reduced(14); const int columns = knobColumns(r.getWidth()), each = (r.getWidth() - 22 * (columns - 1)) / columns, lines = ((int) knobs.size() + columns - 1) / columns; auto k = r.removeFromTop(lines * 84);
     for (size_t i = 0; i < knobs.size(); i++) { knobs[i].place = { k.getX() + (int) i % columns * (each + 22), k.getY() + (int) i / columns * 84, each, 84 }; knobs[i].slider->setBounds(knobs[i].place.withTrimmedTop(22).withHeight(38)); }
-    if (editor) { r.removeFromTop(12); editor->setBounds(r); }
+    if (editor) { r.removeFromTop(12); editor->setBounds(r.expanded(NoteEditor::margin, 0)); }
 }
 void PartRow::paint(juce::Graphics& g) {
     const auto& c = Colours::now(); const Part* p = session.song().find(id); if (!p) return; g.setColour(c.line); g.fillRect(0.f, 0.f, (float) getWidth(), 1.5f);

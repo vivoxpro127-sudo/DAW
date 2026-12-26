@@ -15,7 +15,7 @@ void PlayButton::paintButton(juce::Graphics& g, bool over, bool down) {
 
 Header::Header(Session& s) : session(s) {
     for (auto* b : { &open, &save, &sound, &repeat, &compare, &finished }) { b->onHeader = true; addAndMakeVisible(b); }
-    songs.getProperties().set("header", true); songs.setTitle("Choose a song"); songs.setHasFocusOutline(true); songs.setMouseClickGrabsKeyboardFocus(false); addAndMakeVisible(songs); addAndMakeVisible(play); addAndMakeVisible(name); addAndMakeVisible(where); addAndMakeVisible(stripView); name.onHeader = where.onHeader = true; where.place = juce::Justification::centredLeft;
+    songs.getProperties().set("header", true); songs.setTitle("Choose a song"); songs.setHasFocusOutline(true); addAndMakeVisible(songs); addAndMakeVisible(play); addAndMakeVisible(name); addAndMakeVisible(where); addAndMakeVisible(stripView); name.onHeader = where.onHeader = true; where.place = juce::Justification::centredLeft;
     stripView.setViewedComponent(&strip, false); stripView.setScrollBarsShown(false, false, false, true); stripView.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::all); strip.setTitle("Jump to a section");
     songs.onChange = [this] { const int i = songs.getSelectedId() - 1; if (i >= 0 && i < (int) entries.size() && !(entries[(size_t) i].folder == session.currentFolder() && session.hasSong())) session.open(entries[(size_t) i]); };
     play.onClick = [this] { session.playOrPause(); }; repeat.onClick = [this] { auto& d = session.desk(); d.setRepeat(!d.repeating()); refresh(); }; repeat.setTooltip("Plays the section you are in again and again");
@@ -62,7 +62,7 @@ void Header::placeSections() {
 
 MainScreen::MainScreen(Session& s) : session(s), header(s) {
     setWantsKeyboardFocus(true); addAndMakeVisible(header); addAndMakeVisible(view); view.setViewedComponent(&page, false); view.setScrollBarsShown(true, false); view.setScrollBarThickness(12); addChildComponent(messageText); addChildComponent(messageClose); messageText.place = juce::Justification::centredLeft; messageClose.textSize = 14; messageClose.setTitle("Close this message"); messageClose.onClick = [this] { said({}); };
-    page.addAndMakeVisible(stylesHeading); page.addAndMakeVisible(stylesNote);
+    page.addAndMakeVisible(stylesHeading); page.addAndMakeVisible(stylesNote); page.addChildComponent(noSongs);
     for (auto& st : wb::styles()) { auto b = std::make_unique<Press>(text(st.name)); b->onClick = [this, &st] { session.edit([&](Song& x) { for (auto& p : x.parts) if (p.notes && p.role != Role::voice) p.source().sound = st.sounds[(size_t) p.role]; }); }; page.addAndMakeVisible(*b); styles.push_back(std::move(b)); }
     for (auto* b : { &undo, &redo, &again, &about }) page.addAndMakeVisible(b); page.addAndMakeVisible(saved); saved.place = juce::Justification::centredLeft; undo.setTooltip("Ctrl+Z"); redo.setTooltip("Ctrl+Shift+Z");
     undo.onClick = [this] { session.undo(); }; redo.onClick = [this] { session.redo(); }; about.onClick = [this] { showBox(std::make_unique<AboutBox>()); };
@@ -81,7 +81,9 @@ void MainScreen::resized() {
     view.setBounds(r); layPage(); if (box) box->setBounds(getLocalBounds());
 }
 void MainScreen::layPage() {
+    noSongs.setVisible(!session.hasSong()); for (juce::Component* c : std::initializer_list<juce::Component*> { &stylesHeading, &stylesNote, &undo, &redo, &again }) c->setVisible(session.hasSong()); for (auto& b : styles) b->setVisible(session.hasSong());
     const int w = view.getWidth() - view.getScrollBarThickness(), side = Header::sideFor(getWidth()), in = std::max(300, w - side - std::max(0, side - view.getScrollBarThickness())); int y = 18;
+    if (!session.hasSong()) { noSongs.setBounds(side, 24, in, noSongs.heightFor(in)); about.setBounds(side, noSongs.getBottom() + 20, about.naturalWidth(), 44); page.setSize(view.getWidth(), about.getBottom() + 40); return; }
     stylesHeading.setBounds(side, y, in, 26); y += 28; stylesNote.setBounds(side, y, in, stylesNote.heightFor(in)); y = stylesNote.getBottom() + 8; int x = 0; for (auto& b : styles) { const int bw = b->naturalWidth(); if (x + bw > in && x > 0) { x = 0; y += 52; } b->setBounds(side + x, y, bw, 44); x += bw + 8; } y += 44 + 20;
     for (auto& r : rows) { const int h = r->heightFor(in); r->setBounds(side, y, in, h); y += h; } y += 18; x = 0;
     for (auto* b : { &undo, &redo, &again, &about }) { const int bw = b->naturalWidth(); if (x + bw > in && x > 0) { x = 0; y += 52; } b->setBounds(side + x, y, bw, 44); x += bw + 8; }
@@ -89,6 +91,7 @@ void MainScreen::layPage() {
 }
 
 bool MainScreen::shortcut(const juce::KeyPress& k) {
+    if (k.isKeyCode(juce::KeyPress::tabKey)) { Look::keyboardUsed(); return false; }
     if (box) return box->keyPressed(k); const auto m = k.getModifiers(); const int code = k.getKeyCode();
     if (code == juce::KeyPress::spaceKey && !m.isAnyModifierKeyDown()) { session.playOrPause(); return true; }
     if (m.isCommandDown() && !m.isAltDown() && (code == 'Z' || code == 'z')) { if (m.isShiftDown()) session.redo(); else session.undo(); return true; }

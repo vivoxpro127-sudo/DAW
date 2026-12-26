@@ -12,9 +12,10 @@ enum class Weight { normal, strong, heavy, title };
 juce::Font lettering(float size, Weight = Weight::normal);
 int widthOf(const juce::Font&, const juce::String&);
 
-class Look : public juce::LookAndFeel_V4 {
+class Look : public juce::LookAndFeel_V4, private juce::MouseListener {
 public:
-    Look();
+    Look(); ~Look() override;
+    static void keyboardUsed();                                 // the Tab key was pressed: show what the keyboard is on
     void refresh();                                             // after the light or dark setting changes
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override;
@@ -31,6 +32,9 @@ public:
     void drawTooltip(juce::Graphics&, const juce::String&, int, int) override;
     juce::Rectangle<int> getTooltipBounds(const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
     std::unique_ptr<juce::FocusOutline> createFocusOutlineForComponent(juce::Component&) override;
+private:
+    void mouseDown(const juce::MouseEvent&) override { byKeyboard = false; }
+    static inline bool byKeyboard = false;
 };
 
 // A button that keeps its pressed look (aria-pressed on the page). On the yellow header it stays white.

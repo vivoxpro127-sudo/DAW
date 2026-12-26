@@ -13,6 +13,7 @@ public:
     void refresh();                                             // after any change to the song. Keeps the view and the chosen notes.
     void follow();                                              // as the song moves
     int heightFor(int width) const;
+    static constexpr int margin = 6;                             // room at the sides for the outline of what the keyboard is on
     void resized() override;
 private:
     class Grid : public juce::Component, public juce::SettableTooltipClient {

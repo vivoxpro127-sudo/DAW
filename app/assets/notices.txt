@@ -1,12 +1,12 @@
 Song Workbench uses these outside pieces. All are free to use here.
 
-================ JUCE (windows, files and sound cards) ================
+JUCE (WINDOWS, FILES AND SOUND CARDS)
 Copyright (c) Raw Material Software Limited. Used under its Starter licence, or alternatively the AGPLv3. https://juce.com
 
-================ Steinberg ASIO (low-delay sound drivers) ================
+STEINBERG ASIO (LOW-DELAY SOUND DRIVERS)
 ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
-================ Compressor method from the Chromium project ================
+COMPRESSOR METHOD FROM THE CHROMIUM PROJECT
 engine/src/Compressor.cpp follows the method of Chromium's
 third_party/blink/renderer/platform/audio/dynamics_compressor.cc, whose own notice is:
 
@@ -68,7 +68,7 @@ The Chromium project's general licence:
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-================ fdlibm (exact mathematics) ================
+FDLIBM (EXACT MATHEMATICS)
 fdlibm.cpp is taken from the V8 project (src/base/ieee754.cc, version 12.4.254.21).
 
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.

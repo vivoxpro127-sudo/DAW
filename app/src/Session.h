@@ -80,5 +80,5 @@ private:
     juce::File settingsFile; juce::DynamicObject::Ptr settings { new juce::DynamicObject };
     wb::Library library; wb::Saver saver { library }; wb::Studio studio; SoundOutput card; std::unique_ptr<wb::Desk> player; wb::History history; wb::fs::path folder;
     std::thread worker; bool working = false; std::shared_ptr<wb::BuildControl> saving; std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>>(true) };
-    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false; juce::String lastSaved;
+    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false; juce::String lastSaved;
 };

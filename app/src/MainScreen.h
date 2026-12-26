@@ -37,6 +37,7 @@ private:
     void showBox(std::unique_ptr<Box>); void layPage(); void startAgainLabel(); void toggleRow(int id); void showMessage();
     Session& session; Header header; juce::TooltipWindow tips { this, 600 };
     struct Page : juce::Component {} page; juce::Viewport view; Words stylesHeading { "Band style", lettering(18, Weight::heavy) }, stylesNote { "One press changes every instrument. You can still pick each sound yourself below.", lettering(14), true };
+    Words noSongs { text("No songs here yet. Press \xe2\x80\x9cOpen a song\xe2\x80\x9d, or drop a MIDI file, a song file or a ZIP from the workbench onto this window."), lettering(16, Weight::strong) };
     std::vector<std::unique_ptr<Press>> styles; std::vector<std::unique_ptr<PartRow>> rows; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
     juce::String message; Words messageText { {}, lettering(15, Weight::strong) }; Press messageClose { "Close" }; std::unique_ptr<Box> box; bool dropping = false, sure = false; wb::fs::path openFolder; int openPart = 0;
 };

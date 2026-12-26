@@ -71,7 +71,7 @@ void Mixer::setPump(std::shared_ptr<const Pump> p) { Command c; c.kind = Command
 void Mixer::setLength(int64_t n) { Command c; c.kind = Command::length; c.a = n; send(c); }
 void Mixer::setRepeat(bool on, int64_t from, int64_t to) { Command c; c.kind = Command::repeat; c.on = on; c.a = from; c.b = to; send(c); }
 void Mixer::setFinalLevel(bool on, double g) { Command c; c.kind = Command::finalLevel; c.on = on; c.value = g; send(c); }
-void Mixer::play(int64_t from) { Command c; c.kind = Command::play; c.a = std::max<int64_t>(0, from); publicPosition = c.a; publicPlaying = true; send(c); }
+void Mixer::play(int64_t from) { Command c; c.kind = Command::play; c.a = std::max<int64_t>(0, from); publicPosition = c.a; startedAt = c.a; publicPlaying = true; send(c); }
 void Mixer::stop() { Command c; c.kind = Command::stop; publicPlaying = false; send(c); }
 void Mixer::preview(std::shared_ptr<const PartAudio> a) { Command c; c.kind = Command::preview; c.thing = new Clip { std::move(a) }; send(c); }
 
@@ -98,7 +98,7 @@ int64_t Mixer::positionHeard(int64_t cardDelay) const {
     if (!publicPlaying) return now;
     // just after a repeat, the speakers are still playing the end of the section
     if (from >= 0 && since < late) return from - (late - since);
-    return std::max(now - late, std::min(now, now - (int64_t) playedSince));
+    return std::max(now - late, (int64_t) startedAt);          // until the first sound reaches the speakers, stay at the place where play was pressed
 }
 
 // ---------------------------------------------------------------- sound thread
@@ -146,7 +146,7 @@ void Mixer::obey(const Command& c) {
             // The browser's compressors work in blocks of 32 samples, counted from the start of a saved song. Waiting for the
             // same place in a block, at most 31 samples, makes playing give the very same numbers as saving.
             const int wait = (int) (((c.a - seekFade - made) % 32 + 32) % 32);
-            isPlaying = true; publicPlaying = true; releaseHeads(); startHead(c.a - wait, true); wrapFrom = -1; playedSince = -seekFade - wait; break;
+            isPlaying = true; publicPlaying = true; releaseHeads(); startHead(c.a - wait, true); wrapFrom = -1; break;
         }
         case Command::stop: isPlaying = false; publicPlaying = false; releaseHeads(); break;
         case Command::preview: swapIn(note, (const Clip*) c.thing, false); noteAt = 0; break;
@@ -248,12 +248,12 @@ void Mixer::run(float* L, float* R, int n) {
     // move on
     made = (made + n) % 32;
     for (auto& h : heads) if (h.on) { h.at += n; if (h.step != 0) { h.level += h.step * (float) n; if (h.step > 0 && h.level > .9999f) { h.level = 1; h.step = 0; } else if (h.step < 0 && h.level < .0001f) h.on = false; } }
-    playedSince = playedSince + n; sinceWrap = sinceWrap + n;
+    sinceWrap = sinceWrap + n;
     if (!isPlaying || main < 0) return;
     Head& h = heads[main];
     if (repeat && repeatTo <= length && h.at == repeatTo - seekFade) {
         // cross over during the last moment of the section, so its first beat lands exactly on time at full strength
-        h.step = -1.f / (float) seekFade; wrapFrom = repeatTo - seekFade; startHead(repeatFrom, true); wrapTo = repeatFrom; sinceWrap = 0;
+        h.step = -1.f / (float) seekFade; wrapFrom = repeatTo - seekFade; startHead(repeatFrom, true); startedAt = repeatFrom; sinceWrap = 0;
     } else if (length > 0 && h.at >= length && tap == Tap::finished) { isPlaying = false; main = -1; h.on = false; publicPosition = 0; publicPlaying = false; ended++; return; }
     publicPosition = std::max<int64_t>(0, heads[main].at);
 }

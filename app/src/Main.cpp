@@ -26,8 +26,10 @@ private:
 
     struct Window : juce::DocumentWindow {
         explicit Window(Session& s) : DocumentWindow("Song Workbench", Colours::now().back, allButtons), screen(new MainScreen(s)) {
-            setUsingNativeTitleBar(true); setContentOwned(screen, false); setResizable(true, false); setResizeLimits(520, 480, 10000, 10000); const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay(); const auto area = display ? display->userBounds.toNearestInt() : juce::Rectangle<int>(0, 0, 1280, 900); centreWithSize(std::min(1280, area.getWidth() - 60), std::min(900, area.getHeight() - 80));
+            setUsingNativeTitleBar(true); setContentOwned(screen, false); setResizable(true, false); setResizeLimits(520, 560, 10000, 10000); const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay(); const auto area = display ? display->userBounds.toNearestInt() : juce::Rectangle<int>(0, 0, 1280, 900); centreWithSize(std::min(1280, area.getWidth() - 60), std::min(900, area.getHeight() - 80));
             if (const auto was = s.setting("window").toString(); was.isNotEmpty()) restoreWindowStateFromString(was); setVisible(true); screen->grabKeyboardFocus();
+            // "plain" draws without the graphics card, for machines (such as the test setup) that cannot show the normal way
+            if (juce::SystemStats::getEnvironmentVariable("WORKBENCH_DRAWING", {}) == "plain") if (auto* peer = getPeer()) peer->setCurrentRenderingEngine(0);
         }
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
         bool keyPressed(const juce::KeyPress& k) override { return screen->shortcut(k) || DocumentWindow::keyPressed(k); }

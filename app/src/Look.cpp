@@ -7,30 +7,37 @@ const Colours& Colours::now() {
     using C = juce::Colour;
     static const Colours light { C(0xffffffff), C(0xff17141c), C(0xfff2f0f5), C(0xffd9d5e0), C(0xff5d5766), C(0xff17141c), C(0xffffffff), C(0xffb3001b) };
     static const Colours dark { C(0xff121115), C(0xfff4f1f8), C(0xff1f1d25), C(0xff38343f), C(0xffaaa3b5), C(0xfffff04a), C(0xff17141c), C(0xffff8a94) };
-    return juce::Desktop::getInstance().isDarkModeActive() ? dark : light;
+    static const juce::String test = juce::SystemStats::getEnvironmentVariable("WORKBENCH_THEME", {});      // "dark" or "light", for testing
+    return (test.isEmpty() ? juce::Desktop::getInstance().isDarkModeActive() : test == "dark") ? dark : light;
 }
 
 // The original's two typefaces are built in when their files are in app/assets/fonts. Without them Windows' own is used.
-juce::Font lettering(float size, Weight w) {
+// Each is looked up only once, because finding a typeface is slow.
+static std::array<juce::Typeface::Ptr, 4> faces;
+
+static juce::Typeface::Ptr findFace(Weight w) {
    #if WORKBENCH_FONTS
-    static const auto load = [](const char* name) -> juce::Typeface::Ptr { int n = 0; const char* d = BinaryData::getNamedResource(name, n); return d ? juce::Typeface::createSystemTypefaceFor(d, (size_t) n) : nullptr; };
-    static const juce::Typeface::Ptr faces[] = { load("FigtreeRegular_ttf"), load("FigtreeSemiBold_ttf"), load("FigtreeExtraBold_ttf"), load("UnboundedSemiBold_ttf") };
-    if (auto f = faces[(int) w]) return juce::Font(juce::FontOptions().withTypeface(f).withPointHeight(size));
+    const char* names[] = { "FigtreeRegular_ttf", "FigtreeSemiBold_ttf", "FigtreeExtraBold_ttf", "UnboundedSemiBold_ttf" }; int n = 0;
+    if (const char* d = BinaryData::getNamedResource(names[(int) w], n)) if (auto f = juce::Typeface::createSystemTypefaceFor(d, (size_t) n)) return f;
    #endif
    #if JUCE_WINDOWS
-    const juce::String name = "Segoe UI";
+    const juce::StringArray families { "Segoe UI", "Arial", "Tahoma", "Liberation Sans" };
    #else
-    const juce::String name = juce::Font::getDefaultSansSerifFontName();
+    const juce::StringArray families { juce::Font::getDefaultSansSerifFontName() };
    #endif
-    const char* style = w == Weight::normal ? "Regular" : w == Weight::strong ? "Semibold" : "Bold";
-   #if !JUCE_WINDOWS
-    if (w == Weight::strong) style = "Bold";
-   #endif
-    return juce::Font(juce::FontOptions(name, size, juce::Font::plain).withStyle(style).withPointHeight(size));
+    for (auto& name : families) {
+        const auto get = [&](const char* style) { return juce::Font(juce::FontOptions(name, 16, juce::Font::plain).withStyle(style)).getTypefacePtr(); };
+        if (w == Weight::strong) if (auto f = get("Semibold"); f != nullptr && f->getStyle().containsIgnoreCase("bold")) return f;
+        if (auto f = get(w == Weight::normal ? "Regular" : "Bold")) return f;
+    }
+    return juce::Font(juce::FontOptions(16.f)).getTypefacePtr();
 }
+juce::Font lettering(float size, Weight w) { auto& f = faces[(size_t) w]; if (f == nullptr) f = findFace(w); return juce::Font(juce::FontOptions().withTypeface(f).withPointHeight(size)); }
 int widthOf(const juce::Font& f, const juce::String& s) { return juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(f, s))); }
 
-Look::Look() { refresh(); }
+Look::Look() { refresh(); juce::Desktop::getInstance().addGlobalMouseListener(this); }
+Look::~Look() { juce::Desktop::getInstance().removeGlobalMouseListener(this); faces = {}; }
+void Look::keyboardUsed() { byKeyboard = true; }
 
 void Look::refresh() {
     const auto& c = Colours::now();
@@ -79,6 +86,7 @@ juce::Rectangle<int> Look::getTooltipBounds(const juce::String& s, juce::Point<i
 void Look::drawTooltip(juce::Graphics& g, const juce::String& s, int w, int h) { const auto r = juce::Rectangle<float>(0, 0, (float) w, (float) h); g.fillAll(Colours::now().pick); tip(s).draw(g, r.reduced(10, 7)); }
 
 std::unique_ptr<juce::FocusOutline> Look::createFocusOutlineForComponent(juce::Component&) {
+    if (!byKeyboard) return {};         // as on the web page, not after a press of the mouse
     struct P : juce::FocusOutline::OutlineWindowProperties {
         juce::Rectangle<int> getOutlineBounds(juce::Component& c) override { return c.getScreenBounds().expanded(5); }
         void drawOutline(juce::Graphics& g, int w, int h) override { g.setColour(kFocus); g.drawRoundedRectangle(juce::Rectangle<float>(0, 0, (float) w, (float) h).reduced(1.5f), 13, 3); }
@@ -96,5 +104,5 @@ int Words::heightFor(int width) const { return words.isEmpty() ? 0 : (int) std::
 void Words::paint(juce::Graphics& g) { wrapped(*this, getWidth()).draw(g, getLocalBounds().toFloat()); }
 
 void prepareSlider(juce::Slider& s, const juce::String& name, double lo, double hi, double step) {
-    s.setSliderStyle(juce::Slider::LinearHorizontal); s.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0); s.setRange(lo, hi, step); s.setTitle(name); s.setWantsKeyboardFocus(true); s.setMouseClickGrabsKeyboardFocus(false); s.setHasFocusOutline(true); s.setScrollWheelEnabled(false); s.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    s.setSliderStyle(juce::Slider::LinearHorizontal); s.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0); s.setRange(lo, hi, step); s.setTitle(name); s.setWantsKeyboardFocus(true); s.setHasFocusOutline(true); s.setScrollWheelEnabled(false); s.setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }

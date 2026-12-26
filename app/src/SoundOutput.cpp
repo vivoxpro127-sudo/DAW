@@ -57,16 +57,18 @@ juce::String SoundOutput::open(double rate, wb::Mixer& m) {
     if (error.isNotEmpty()) return fail(name + " could not be opened for sole use, so nothing was played. Another program may be using it, or Windows may not allow it. In Windows: Settings, System, Sound, choose the device, and allow programs to take exclusive control.");
     if (device->getCurrentSampleRate() != rate) { const double got = device->getCurrentSampleRate(); device->close(); return fail(name + " would only run at " + number(got) + " samples a second, but this song needs " + number(rate) + ", so nothing was played. Choose another under Sound output."); }
     wanted = rate; mixer = &m; closing = false; wrongRate = false; spare.assign((size_t) juce::jmax(64, device->getCurrentBufferSizeSamples()), 0.f);
+    // A low-delay driver's word is not enough: some accept a rate and carry on at another. It is timed in silence before the first use.
+    const bool known = std::find(trusted.begin(), trusted.end(), choice.name + number(rate)) != trusted.end(); checking = choice.lowDelay && !known;
     device->start(this);
     if (!device->isPlaying()) { const auto e = device->getLastError(); closing = true; device->close(); return fail(name + " did not start. " + e); }
-    return {};
+    askedBefore = asked; quiet = 0; startTimer(500); return {};
 }
 
-void SoundOutput::close() { closing = true; if (device) { device->stop(); device->close(); device.reset(); } mixer = nullptr; cancelPendingUpdate(); }
+void SoundOutput::close() { closing = true; stopTimer(); if (device) { device->stop(); device->close(); device.reset(); } mixer = nullptr; cancelPendingUpdate(); }
 
 juce::String SoundOutput::describe() const {
     if (!device) return {};
-    return number(device->getCurrentSampleRate()) + " samples a second" + (device->getOutputLatencyInSamples() > 0 ? ", " + juce::String(1000. * device->getOutputLatencyInSamples() / device->getCurrentSampleRate(), 0) + " thousandths of a second delay" : juce::String());
+    return number(device->getCurrentSampleRate()) + " samples a second" + (device->getOutputLatencyInSamples() > 0 ? ", " + juce::String(juce::roundToInt(1000. * device->getOutputLatencyInSamples() / device->getCurrentSampleRate())) + " thousandths of a second delay" : juce::String());
 }
 
 // ---------------------------------------------------------------- the sound thread: never waits, never asks for memory
@@ -75,23 +77,41 @@ void SoundOutput::audioDeviceIOCallbackWithContext(const float* const*, int, flo
     auto* m = mixer.load(std::memory_order_acquire);
     if (m == nullptr || wrongRate || channels < 1) { for (int c = 0; c < channels; c++) if (out[c]) std::fill(out[c], out[c] + n, 0.f); return; }
 
-    // Does the card really run at the promised speed? Timed over five seconds or more, 44,100 and 48,000 are far apart.
-    const double now = juce::Time::getMillisecondCounterHiRes() * .001;
-    if (counted == 0 || now - lastCall > .5) { started = now; counted = 0; }
-    lastCall = now; const double t = now - started;
-    if (t > 5) { const double rate = (double) counted / t; measured = rate; if (std::abs(rate / wanted - 1) > .03) { if (++late > 200) { wrongRate = true; triggerAsyncUpdate(); } } else late = 0; if (t > 30) { started = now; counted = 0; } }
-    counted += n;
+    timeTheCard(n);
+    if (checking || wrongRate) { for (int c = 0; c < channels; c++) std::fill(out[c], out[c] + n, 0.f); return; }
 
     if (channels >= 2) { m->process(out[0], out[1], n); for (int c = 2; c < channels; c++) std::fill(out[c], out[c] + n, 0.f); }
     else for (int i = 0; i < n; i += (int) spare.size()) { const int k = juce::jmin(n - i, (int) spare.size()); m->process(out[0] + i, spare.data(), k); for (int j = 0; j < k; j++) out[0][i + j] = .5f * (out[0][i + j] + spare[(size_t) j]); }
 }
 
-void SoundOutput::audioDeviceAboutToStart(juce::AudioIODevice* d) { counted = late = 0; if (d->getCurrentSampleRate() != wanted) { wrongRate = true; triggerAsyncUpdate(); } }
+// Does the card really run at the promised speed? 44,100 and 48,000 are 8% apart, so about a second is enough to tell.
+// Two windows in a row must agree before playing is stopped, so that one hiccup is never mistaken for a wrong rate.
+void SoundOutput::timeTheCard(int n) {
+    asked++;
+    const double now = juce::Time::getMillisecondCounterHiRes() * .001;
+    if (now - lastCall > .5) { settling = 0; firstWrong = 0; }                       // just started, or held up: begin again
+    lastCall = now;
+    if (settling >= 0) { if (settling == 0) windowStart = now; settling++; if (settling > 4 && now - windowStart > .25) { settling = -1; windowStart = now; counted = blocks = 0; } return; }
+    counted += n; blocks++; const double t = now - windowStart; if (t < 1 || blocks < 40) return;
+    const double rate = (double) counted / t, error = rate / wanted - 1; measured = rate; windowStart = now; counted = blocks = 0;
+    if (std::abs(error) < .04) { firstWrong = 0; checking = false; return; }
+    if (firstWrong > 0 && std::abs(rate / firstWrong - 1) < .02) { wrongRate = true; triggerAsyncUpdate(); }
+    firstWrong = rate;
+}
+
+void SoundOutput::audioDeviceAboutToStart(juce::AudioIODevice* d) { settling = 0; firstWrong = lastCall = 0; if (d->getCurrentSampleRate() != wanted) { wrongRate = true; triggerAsyncUpdate(); } }
 void SoundOutput::audioDeviceStopped() { if (!closing) triggerAsyncUpdate(); }
 void SoundOutput::audioDeviceError(const juce::String&) { if (!closing) triggerAsyncUpdate(); }
 
+void SoundOutput::timerCallback() {
+    if (closing || !device) return;
+    if (!checking && choice.lowDelay) { const auto k = choice.name + number(wanted); if (std::find(trusted.begin(), trusted.end(), k) == trusted.end()) trusted.push_back(k); }
+    const uint32_t now = asked; quiet = now == askedBefore ? quiet + 1 : 0; askedBefore = now;
+    if (quiet >= 4) triggerAsyncUpdate();                                            // two seconds without a word from the card
+}
+
 void SoundOutput::handleAsyncUpdate() {
     if (closing) return;
-    const bool rate = wrongRate; const double real = measured; close();
-    if (stoppedByItself) stoppedByItself(rate ? "The sound card is not running at the speed this song needs" + (real > 0 ? " (it measures about " + number(real) + ")" : juce::String()) + ", so playing was stopped. Choose another under Sound output." : juce::String("The sound output stopped working. It may have been unplugged, or another program may have taken it. Press Play to try again."));
+    const bool rate = wrongRate, before = checking; const double real = measured; close();
+    if (stoppedByItself) stoppedByItself(rate ? "The sound card is not running at the speed this song needs" + (real > 0 ? " (it measures about " + number(100. * juce::roundToInt(real / 100)) + ")" : juce::String()) + (before ? ", so nothing was played." : ", so playing was stopped.") + " Choose another under Sound output." : juce::String("The sound output stopped working. It may have been unplugged, or another program may have taken it. Press Play to try again."));
 }

@@ -21,7 +21,9 @@ void Box::paint(juce::Graphics& g) {
     g.fillAll(juce::Colours::black.withAlpha(.53f)); const auto r = view.getBounds().toFloat().expanded(6); juce::Path p; p.addRoundedRectangle(r, 18);
     juce::DropShadow(juce::Colours::black.withAlpha(.4f), 40, { 0, 14 }).drawForPath(g, p); g.setColour(Colours::now().back); g.fillPath(p);
 }
-bool Box::keyPressed(const juce::KeyPress& k) { if (k == juce::KeyPress::escapeKey) { close(); return true; } return true; }     // nothing reaches the song underneath
+bool Box::keyPressed(const juce::KeyPress& k) {
+    if (k.isKeyCode(juce::KeyPress::tabKey)) { Look::keyboardUsed(); return false; }
+    if (k == juce::KeyPress::escapeKey) { close(); return true; } return true; }     // nothing reaches the song underneath
 void Box::buttonsRight(Stack& s, std::vector<Press*> all) { auto r = s.row(44); if (!s.place) return; for (auto i = all.rbegin(); i != all.rend(); ++i) if ((*i)->isVisible()) { (*i)->setBounds(r.removeFromRight((*i)->naturalWidth())); r.removeFromRight(8); } }
 
 // ---------------------------------------------------------------- one file
@@ -73,7 +75,7 @@ SaveBox::SaveBox(Session& s) : Box("Save files"), session(s), about({}, letterin
     panel.addChildComponent(show); depthLabel.place = whereLabel.place = juce::Justification::centredLeft;
     for (auto* t : { &mix, &notes, &song }) t->setToggleState(true, juce::dontSendNotification); for (auto* t : { &mix, &parts, &notes, &song }) { t->setHasFocusOutline(true); t->setMouseClickGrabsKeyboardFocus(false); }
     depth.addItem("16-bit", 1); depth.addItem("24-bit", 2); depth.addItem("32-bit, full precision", 3); depth.setSelectedId(session.setting("saveDepth", 2), juce::dontSendNotification); depth.setTitle("Bit depth");
-    where.addItem("One ZIP file", 1); where.addItem("A folder", 2); where.setSelectedId(session.setting("saveAs", 1), juce::dontSendNotification); where.setTitle("ZIP file or folder"); for (auto* c : { &depth, &where }) { c->setHasFocusOutline(true); c->setMouseClickGrabsKeyboardFocus(false); }
+    where.addItem("One ZIP file", 1); where.addItem("A folder", 2); where.setSelectedId(session.setting("saveAs", 1), juce::dontSendNotification); where.setTitle("ZIP file or folder"); for (auto* c : { &depth, &where }) c->setHasFocusOutline(true);
     save.setToggleState(true, juce::dontSendNotification); save.onClick = [this] { go(); }; shut.onClick = [this] { if (busy) { session.stopSaving(); shut.setEnabled(false); status.set(text("Stopping\xe2\x80\xa6")); } else close(); }; show.onClick = [this] { result.revealToUser(); };
 }
 void SaveBox::layOut(Stack& s) {
@@ -144,6 +146,6 @@ void RecordingBox::add(bool asVocals) {
 
 AboutBox::AboutBox() : Box("About Song Workbench"), about("Version " WORKBENCH_VERSION ". Plays and changes songs with its own calculated instruments. It needs no internet and no account, and never changes a sample rate. It is built with the free outside pieces listed below.", lettering(15)) {
     for (juce::Component* c : std::initializer_list<juce::Component*> { &about, &notices, &done }) panel.addAndMakeVisible(c); done.onClick = [this] { close(); }; done.setToggleState(true, juce::dontSendNotification);
-    notices.setMultiLine(true); notices.setReadOnly(true); notices.setCaretVisible(false); notices.setFont(lettering(13)); notices.setTitle("Licence notices"); notices.setIndents(10, 10); notices.setText(juce::String::fromUTF8(BinaryData::notices_txt, BinaryData::notices_txtSize)); notices.setCaretPosition(0);
+    notices.setMultiLine(true); notices.setReadOnly(true); notices.setCaretVisible(false); notices.setFont(lettering(13)); notices.setTitle("Licence notices"); notices.setIndents(10, 10); notices.setText(juce::String::fromUTF8(BinaryData::notices_txt, BinaryData::notices_txtSize), false); notices.moveCaretToTop(false);
 }
 void AboutBox::layOut(Stack& s) { s.add(about, 12); s.add(notices, 300, 14); buttonsRight(s, { &done }); }

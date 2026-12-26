@@ -50,7 +50,7 @@ bool Session::ensureSound() {
 }
 void Session::playOrPause() {
     if (!hasSong()) return;
-    if (player->playing()) player->pause(); else if (ensureSound()) { say({}); player->play(); }
+    if (player->playing()) player->pause(); else if (ensureSound()) { say(card.isChecking() ? text("Checking the sound card\xe2\x80\x99s speed\xe2\x80\xa6") : juce::String()); wasChecking = card.isChecking(); player->play(); }
     listeners.call(&Listener::soundsChanged); listeners.call(&Listener::moved);
 }
 void Session::seek(double s) { if (!hasSong()) return; player->seek(s); listeners.call(&Listener::moved); }
@@ -63,6 +63,7 @@ void Session::timerCallback() {
     if (player->changes() != seen || on != wasPlaying) { seen = player->changes(); listeners.call(&Listener::soundsChanged); }
     if (on || wasPlaying) listeners.call(&Listener::moved);
     wasPlaying = on; if (on) lastSound = now;
+    if (wasChecking && !card.isChecking()) { wasChecking = false; if (card.isOpen()) say({}); }
     // Sole use silences every other program, so the sound card is handed back a while after the music stops.
     if (!on && card.isOpen() && now - lastSound > 15000) card.close();
     if (const auto t = savedMessage(); t != lastSaved) { lastSaved = t; listeners.call(&Listener::songChanged); }

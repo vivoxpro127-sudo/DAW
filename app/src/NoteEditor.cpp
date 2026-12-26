@@ -19,7 +19,7 @@ NoteEditor::NoteEditor(Session& s, int partId) : session(s), id(partId), isDrums
     earlier.setTitle("Earlier"); later.setTitle("Later"); earlier.onClick = [this] { go(-bars); }; later.onClick = [this] { go(bars); };
     snap = !isVoice; snapButton.setToggleState(snap, juce::dontSendNotification); snapButton.onClick = [this] { snap = !snap; snapButton.setToggleState(snap, juce::dontSendNotification); }; snapButton.setTooltip("Notes move in whole steps, a quarter of a beat each");
     remove.onClick = [this] { cut(); }; softer.onClick = [this] { strength(-10); }; louder.onClick = [this] { strength(10); };
-    for (int n : { 2, 4, 8 }) zoom.addItem(juce::String(n) + " bars", n); zoom.setSelectedId(4, juce::dontSendNotification); zoom.setTitle("Bars shown"); zoom.setHasFocusOutline(true); zoom.setMouseClickGrabsKeyboardFocus(false); zoom.onChange = [this] { bars = zoom.getSelectedId(); go(0); }; addAndMakeVisible(zoom);
+    for (int n : { 2, 4, 8 }) zoom.addItem(juce::String(n) + " bars", n); zoom.setSelectedId(4, juce::dontSendNotification); zoom.setTitle("Bars shown"); zoom.setHasFocusOutline(true); zoom.onChange = [this] { bars = zoom.getSelectedId(); go(0); }; addAndMakeVisible(zoom);
     if (isVoice) {
         word.setFont(lettering(14, Weight::strong)); word.setTitle("Word sung on this note"); word.setTextToShowWhenEmpty("Word", Colours::now().dim); word.setIndents(10, 9); word.setSelectAllWhenFocused(true); addAndMakeVisible(word);
         // the whole of what is typed into one note counts as one step for undo, and only if something is typed
@@ -77,10 +77,10 @@ void NoteEditor::strength(double by) { for (auto& n : notes) if (chosen.count(n.
 
 int NoteEditor::heightFor(int w) const { return (w < 640 ? 96 : 48) + 300 + 8 + hint.heightFor(w); }
 void NoteEditor::resized() {
-    auto r = getLocalBounds(); auto bar = r.removeFromTop(40); const bool narrow = getWidth() < 640;
+    auto r = getLocalBounds().reduced(margin, 0); const bool narrow = r.getWidth() < 640; auto bar = r.removeFromTop(40);
     const auto put = [&](juce::Component& c, int w) { c.setBounds(bar.removeFromLeft(w)); bar.removeFromLeft(8); };
     put(earlier, earlier.naturalWidth()); put(later, later.naturalWidth()); put(zoom, 92); if (narrow) { where.setBounds(bar); r.removeFromTop(8); bar = r.removeFromTop(40); }
-    put(snapButton, snapButton.naturalWidth()); put(remove, remove.naturalWidth()); put(softer, softer.naturalWidth()); put(louder, louder.naturalWidth()); if (isVoice) put(word, 96); if (!narrow) where.setBounds(bar.withTrimmedLeft(4).withTrimmedTop(9));
+    put(snapButton, snapButton.naturalWidth()); put(remove, remove.naturalWidth()); put(softer, softer.naturalWidth()); put(louder, louder.naturalWidth()); if (isVoice) put(word, 96); if (!narrow) where.setBounds(bar.withTrimmedLeft(4));
     r.removeFromTop(8); grid.setBounds(r.removeFromTop(300)); r.removeFromTop(6); hint.setBounds(r);
 }
 
