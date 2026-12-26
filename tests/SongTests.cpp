@@ -22,7 +22,7 @@ static bool holds(const std::string& s, const std::string& part) { const bool ye
 static std::vector<uint8_t> unpack64(const std::string& s) { std::vector<uint8_t> o; uint32_t v = 0; int n = 0; for (char c : s) { const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const char* p = std::strchr(a, c); if (!p || !c) break; v = v << 6 | (uint32_t) (p - a); n += 6; if (n >= 8) { n -= 8; o.push_back((uint8_t) (v >> n)); } } return o; }
 
 Song smallSong() {
-    Song s; s.title = "Test song"; s.bpm = 131; s.sections = { { 0, "Intro" }, { 2, "Verse" } };
+    Song s; s.title = "Test song"; s.timing = Timing(131); s.sections = { { 0, "Intro" }, { 2, "Verse" } };
     const auto part = [&](const char* name, Role r, const char* sound, std::vector<Note> n) { Part p; p.id = s.newId(); p.name = name; p.role = r; const auto& d = startFor(r); p.volume = d.volume; p.pump = d.pump; p.space = d.space; p.source().sound = sound; p.notes = makeNotes(std::move(n)); s.parts.push_back(p); };
     std::vector<Note> drums, bass, synth; for (int i = 0; i < 16; i++) { drums.push_back({ i * 4., .5, i % 2 ? 38. : 36., 110 }); drums.push_back({ i * 4. + 2, .5, 42, 80 }); bass.push_back({ i * 4., 3, 36. + i % 5, 100 }); } for (int i = 0; i < 4; i++) for (int k : { 60, 64, 67 }) synth.push_back({ i * 16., 15, (double) k, 90 });
     part("Drums", Role::drums, "drums-pop", drums); part("Bass", Role::bass, "bass-round", bass); part("Synth", Role::synth, "syn-warm", synth); s.seconds = std::ceil(s.notesEnd() + 2); return s;
@@ -32,12 +32,13 @@ TEST("Note files: read exactly as the original reads them") {
     const Json files = Json::parse(readText(TEST_DATA "/note-files.json"));
     for (auto& t : files.list()) {
         const NoteFile f = readNoteFile(unpack64(t["bytes"].text())); const Json& o = t["original"]; const int before = failures;
-        CHECK_NEAR(f.bpm, o["bpm"].number(), 0); CHECK(f.tracks.size() == o["tracks"].list().size()); CHECK(f.sections.size() == o["sections"].list().size());
-        for (size_t i = 0; i < f.sections.size() && i < o["sections"].list().size(); i++) { CHECK_NEAR(f.sections[i].bar, o["sections"][i][0].number(), 0); CHECK_SAME(f.sections[i].name, o["sections"][i][1].text()); }
+        const double was = 15 / o["bpm"].number(); const bool plain = f.timing.plain(); if (plain) CHECK_NEAR(f.timing.bpm(), o["bpm"].number(), 0); CHECK(f.tracks.size() == o["tracks"].list().size()); CHECK(f.sections.size() == o["sections"].list().size());
+        for (size_t i = 0; i < f.sections.size() && i < o["sections"].list().size(); i++) { if (plain) CHECK_NEAR(f.sections[i].bar, o["sections"][i][0].number(), 0); CHECK_SAME(f.sections[i].name, o["sections"][i][1].text()); }
         for (size_t i = 0; i < f.tracks.size() && i < o["tracks"].list().size(); i++) {
             const auto &a = f.tracks[i]; const auto& b = o["tracks"][i]; CHECK_SAME(a.name, b["name"].text()); CHECK(a.drums == b["drum"].truthy()); CHECK_NEAR(a.instrument, b["prog"].number(), 0); CHECK(a.notes.size() == b["notes"].list().size());
-            // the original rounded times to a thousandth of a step, this program to a hundred-thousandth
-            for (size_t n = 0; n < a.notes.size() && n < b["notes"].list().size(); n++) { const auto& q = b["notes"][n]; CHECK_NEAR(a.notes[n].start, q[0].number(), .00051); CHECK_NEAR(a.notes[n].length, q[1].number(), .0011); CHECK_NEAR(a.notes[n].pitch, q[2].number(), 0); CHECK_NEAR(a.notes[n].strength, q[3].number(), 0); CHECK_SAME(a.notes[n].word, q[4].text()); }
+            // The original rounded times to a thousandth of a step, this program to a hundred-thousandth. The original also held a song that
+            // changes speed to one speed; here the bars follow the file. Every note must sound at the same moment all the same.
+            for (size_t n = 0; n < a.notes.size() && n < b["notes"].list().size(); n++) { const auto& q = b["notes"][n]; const double from = f.timing.seconds(a.notes[n].start), to = f.timing.seconds(a.notes[n].start + a.notes[n].length); CHECK_NEAR(from / was, q[0].number(), .00052); CHECK_NEAR((to - from) / was, q[1].number(), .0011); CHECK_NEAR(a.notes[n].pitch, q[2].number(), 0); CHECK_NEAR(a.notes[n].strength, q[3].number(), 0); CHECK_SAME(a.notes[n].word, q[4].text()); }
         }
         if (failures != before) std::printf("    in: %s\n", t["what"].text().c_str());
     }
@@ -46,7 +47,7 @@ TEST("Note files: read exactly as the original reads them") {
 TEST("Note files: warnings, damaged files and roles") {
     const Json all = Json::parse(readText(TEST_DATA "/note-files.json"));
     const auto several = readNoteFile(unpack64(all[2]["bytes"].text())), skipped = readNoteFile(unpack64(all[4]["bytes"].text()));
-    CHECK(several.ignored.size() == 1 && holds(several.ignored[0], "speed changes")); CHECK(skipped.ignored.size() == 2); CHECK(readNoteFile(unpack64(all[0]["bytes"].text())).ignored.empty());
+    CHECK(several.ignored.empty() && !several.timing.steady()); CHECK(skipped.ignored.size() == 2); CHECK(readNoteFile(unpack64(all[0]["bytes"].text())).ignored.empty());
     CHECK_SAME(messageOf([] { readNoteFile({ 'R', 'I', 'F', 'F' }); }), "That is not a MIDI file.");
     // a system message is skipped whole. (The original skipped too little, and put the notes after it in the wrong place.)
     auto plain = unpack64(all[4]["bytes"].text()), with = plain; const uint8_t message[] = { 0, 240, 3, 1, 2, 247 }; with.insert(with.begin() + 22, message, message + 6); with[21] = (uint8_t) (with[21] + 6);
@@ -54,14 +55,14 @@ TEST("Note files: warnings, damaged files and roles") {
     auto broken = unpack64(all[0]["bytes"].text()); broken[14] = 'X'; CHECK_SAME(messageOf([&] { readNoteFile(broken); }), "This MIDI file looks damaged.");
     for (size_t n = 0; n < 200; n++) { auto cut = unpack64(all[n % 6]["bytes"].text()); cut.resize(cut.size() * (n + 1) / 201); cut.size() > 40 ? cut[20 + n % 20] ^= (uint8_t) n : 0; try { readNoteFile(cut); } catch (const FileError&) {} }     // must never crash
     const auto role = [](const char* name, int instrument = 0, bool words = false) { NoteFile::Track t; t.name = name; t.instrument = instrument; t.notes = { { 0, 1, 60, 90, words ? "la" : "", 0 } }; return std::string(startFor(guessRole(t, { "Zed" })).id); };
-    CHECK_SAME(role("Kick and hats"), "drums"); CHECK_SAME(role("What"), "keys"); CHECK_SAME(role("Hi-hat"), "drums"); CHECK_SAME(role("Zed high"), "voice"); CHECK_SAME(role("Sub Bass"), "bass"); CHECK_SAME(role("GTR 1"), "guitar"); CHECK_SAME(role("Cello"), "strings"); CHECK_SAME(role("Rhodes"), "keys"); CHECK_SAME(role("Sax"), "brass"); CHECK_SAME(role("Hook"), "lead"); CHECK_SAME(role("Arp"), "synth");
+    CHECK_SAME(role("Kick and hats"), "drums"); CHECK_SAME(role("What"), "keys"); CHECK_SAME(role("Hi-hat"), "drums"); CHECK_SAME(role("Zed high"), "voice"); CHECK_SAME(role("Sub Bass"), "bass"); CHECK_SAME(role("GTR 1"), "guitar"); CHECK_SAME(role("Cello"), "strings"); CHECK_SAME(role("Rhodes"), "keys"); CHECK_SAME(role("Sax"), "woodwind"); CHECK_SAME(role("Trumpet"), "brass"); CHECK_SAME(role("Backing vocals"), "backing"); CHECK_SAME(role("Conga"), "percussion"); CHECK_SAME(role("Hook"), "lead"); CHECK_SAME(role("Arp"), "synth");
     CHECK_SAME(role("A", 0, true), "voice"); CHECK_SAME(role("A", 25), "guitar"); CHECK_SAME(role("A", 38), "bass"); CHECK_SAME(role("A", 48), "strings"); CHECK_SAME(role("A", 53), "voice"); CHECK_SAME(role("A", 61), "brass"); CHECK_SAME(role("A", 81), "lead"); CHECK_SAME(role("A", 90), "synth");
 }
 
 TEST("Note files: saved notes come back exactly, and never on the drum channel by mistake") {
     Song s = smallSong(); (*std::const_pointer_cast<std::vector<Note>>(s.parts[1].notes))[3] = { 12.13, 1.07, 41, 77, "caf\xc3\xa9", 5 };
     while (s.parts.size() < 30) { Part p = s.parts[2]; p.id = s.newId(); p.name = "Synth " + std::to_string(p.id); s.parts.push_back(p); }
-    const NoteFile f = readNoteFile(writeNoteFile(s)); CHECK(f.tracks.size() == 30); CHECK_NEAR(f.bpm, 131, 0); CHECK(f.sections == s.sections); CHECK(f.ignored.empty());
+    const NoteFile f = readNoteFile(writeNoteFile(s)); CHECK(f.tracks.size() == 30); CHECK_NEAR(f.timing.bpm(), 131, 0); CHECK(f.sections == s.sections); CHECK(f.ignored.empty());
     for (size_t i = 0; i < f.tracks.size(); i++) {
         CHECK_SAME(f.tracks[i].name, s.parts[i].name); CHECK(f.tracks[i].drums == s.parts[i].isDrums()); const auto &a = f.tracks[i].notes, &b = *s.parts[i].notes; CHECK(a.size() == b.size());
         for (size_t n = 0; n < a.size() && n < b.size(); n++) { CHECK_NEAR(a[n].start, b[n].start, .00005); CHECK_NEAR(a[n].length, b[n].length, .0001); CHECK_NEAR(a[n].pitch, b[n].pitch, 0); CHECK_NEAR(a[n].strength, b[n].strength, 0); CHECK_SAME(a[n].word, b[n].word); }
@@ -79,7 +80,7 @@ TEST("Song files: the web page's format and the project format keep everything")
     const OldSong old = readOldSong(Json::parse(R"({"title":"A","bpm":120,"seconds":9,"original":"songs/a-band.flac","tracks":[{"name":"V","role":"voice","audio":"songs/a-voices.flac","lufs":-18.5,"vol":5},{"name":"B","role":"bass","sound":"nonsense","vol":1,"notes":[[0,1,40,90],[4,1,41,90,"hey"]]}]})"));
     CHECK(old.needs == (std::vector<std::string> { "a-voices.wav", "a-band.wav" })); CHECK_SAME(old.song.parts[1].source().sound, "syn-warm"); CHECK_SAME((*old.song.parts[1].notes)[1].word, "hey"); CHECK(old.song.matchOriginal && old.song.placement == Placement::balanced);
     CHECK(holds(messageOf([] { readOldSong(Json::parse("{\"title\":\"x\"}")); }), "one of ours"));
-    CHECK(holds(messageOf([&] { Json j = writeProject(s); j.set("version", 2); readProject(j); }), "newer version"));
+    CHECK(holds(messageOf([&] { Json j = writeProject(s); j.set("version", kProjectVersion + 1); readProject(j); }), "newer version"));
     CHECK(holds(messageOf([&] { Song t = s; t.original.file = "../../secret.wav"; readProject(writeProject(t)); }), "outside its own folder"));
 }
 

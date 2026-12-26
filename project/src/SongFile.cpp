@@ -7,7 +7,7 @@ std::vector<Note> readNotes(const Json& list) {
     std::vector<Note> v; v.reserve(list.list().size());
     for (auto& n : list.list()) {
         if (!n.isList() || n.list().size() < 4 || !n[0].isNumber() || !n[2].isNumber()) throw FileError("That song file is damaged: one of its notes cannot be read.");
-        Note q { std::max(0., n[0].number()), std::max(.01, n[1].number(.5)), clampTo(n[2].number(), 0, 127), clampTo(n[3].number(95), 1, 127), n.list().size() > 4 ? n[4].text() : "", 0 };
+        Note q { std::isfinite(n[0].number()) ? n[0].number() : 0, std::max(.01, n[1].number(.5)), clampTo(n[2].number(), 0, 127), clampTo(n[3].number(95), 1, 127), n.list().size() > 4 ? n[4].text() : "", 0 };
         v.push_back(std::move(q));
     }
     return v;
@@ -25,7 +25,7 @@ std::string wavName(std::string ref) {
     const size_t dot = ref.rfind('.'); if (dot != std::string::npos && ref.size() - dot <= 6) ref.resize(dot);
     return ref + ".wav";
 }
-void checkSpeed(const Song& s) { if (!(s.bpm >= 10 && s.bpm <= 1000)) throw FileError("That song file has a speed the program cannot use."); if (!(s.seconds >= 0 && s.seconds < 86400)) throw FileError("That song file has a length the program cannot use."); }
+void checkSpeed(const Song& s) { if (!std::all_of(s.timing.changes().begin(), s.timing.changes().end(), [](auto& t) { return t.bpm >= 5 && t.bpm <= 2000 && t.beats <= 32 && (t.unit == 2 || t.unit == 4 || t.unit == 8 || t.unit == 16); })) throw FileError("That song file has a speed the program cannot use."); if (!(s.seconds >= 0 && s.seconds < 86400)) throw FileError("That song file has a length the program cannot use."); }
 
 } // namespace
 
@@ -33,20 +33,20 @@ bool looksLikeOldSong(const Json& j) { return j["tracks"].isList() && j["bpm"].t
 
 OldSong readOldSong(const Json& j) {
     if (!looksLikeOldSong(j)) throw FileError("That song file isn\xe2\x80\x99t one of ours.");
-    OldSong o; Song& s = o.song; s.title = j["title"].text(); s.bpm = j["bpm"].number(120);
+    OldSong o; Song& s = o.song; s.title = j["title"].text(); s.timing = Timing(j["bpm"].number(120));
     for (auto& q : j["sections"].list()) if (q.isList() && q.list().size() > 1) s.sections.push_back({ (int) std::max(0., q[0].number()), q[1].text() });
     const auto need = [&](const std::string& name) { if (std::find(o.needs.begin(), o.needs.end(), name) == o.needs.end()) o.needs.push_back(name); return name; };
     for (auto& t : j["tracks"].list()) {
         Part p; p.id = s.newId(); p.name = t["name"].text("Part " + std::to_string(p.id)); const bool recorded = t["audio"].isText();
         if (!recorded && !t["notes"].isList()) continue;
         if (!roleFrom(t["role"].text(), p.role)) p.role = recorded ? Role::voice : Role::synth;
-        p.volume = within(t["vol"], 0, -60, 24); p.pump = within(t["pump"], 0, 0, 40); p.space = within(t["space"], 0, 0, 1); p.tone = within(t["bright"], 0, -1, 1); p.muted = t["mute"].truthy();
+        p.position = within(t["position"], 0, -1, 1); p.volume = within(t["vol"], 0, -60, 24); p.pump = within(t["pump"], 0, 0, 40); p.space = within(t["space"], 0, 0, 1); p.tone = within(t["bright"], 0, -1, 1); p.muted = t["mute"].truthy();
         if (recorded) {
             auto& r = p.source(); r.kind = Source::Kind::recording; const std::string ref = t["audio"].text();
             // recordings the browser kept have no name of their own
             r.file = need(ref.rfind("kept:", 0) == 0 ? cleanName(p.name) + ".wav" : wavName(ref));
             if (t["lufs"].isNumber()) { r.loudness = t["lufs"].number(); r.measured = true; }
-        } else { p.source().sound = recipeFor(t["sound"].text()).id; p.notes = makeNotes(readNotes(t["notes"])); }
+        } else { p.source().sound = recipeFor(t["sound"].text()).id; auto notes = readNotes(t["notes"]); for (auto& n : notes) n.start = std::max(0., n.start); p.notes = makeNotes(std::move(notes)); }
         s.parts.push_back(std::move(p));
     }
     if (j["original"].isText() && !j["original"].text().empty()) { s.hasOriginal = true; s.original.kind = Source::Kind::recording; const std::string ref = j["original"].text(); s.original.file = need(ref.rfind("kept:", 0) == 0 ? "Original band.wav" : wavName(ref)); }
@@ -57,16 +57,16 @@ OldSong readOldSong(const Json& j) {
 }
 
 Json writeOldSong(const Song& s, const std::string& id) {
-    Json j = Json::makeObject(); j.set("id", id).set("title", s.title).set("bpm", s.bpm).set("seconds", s.seconds);
+    Json j = Json::makeObject(); j.set("id", id).set("title", s.title).set("bpm", s.bpm()).set("seconds", s.seconds);
     if (s.hasOriginal) j.set("original", s.original.file);
     Json more = Json::makeObject(); more.set("matchOriginal", s.matchOriginal).set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original"); j.set("workbench", more);      // the web page ignores this
-    Json secs = Json::makeList(); for (auto& q : s.sections) secs.add(Json::makeList({ Json(q.bar), Json(q.name) })); j.set("sections", secs);
+    Json secs = Json::makeList(); for (auto& q : s.sections) secs.add(Json::makeList({ Json(s.timing.plain() && s.timing.changes()[0].steps() == 16 ? q.bar : (int) roundHalfUp(s.timing.secondsOfBar(q.bar) / (240 / s.bpm()))), Json(q.name) })); j.set("sections", secs);      // the web page knows only steady songs with four beats in a bar
     Json tracks = Json::makeList();
     for (auto& p : s.parts) {
-        Json t = Json::makeObject(); t.set("name", p.name).set("role", startFor(p.role).id);
+        Json t = Json::makeObject(); t.set("name", p.name).set("role", startFor(startFor(p.role).old).id);
         if (p.isRecording()) { t.set("audio", p.source().file); if (p.source().measured) t.set("lufs", p.source().loudness); } else t.set("sound", p.source().sound);
-        t.set("vol", p.volume); if (p.muted) t.set("mute", true);
-        t.set("pump", p.pump).set("space", p.space).set("bright", p.tone); if (p.notes) t.set("notes", writeNotes(p.notes));
+        t.set("vol", p.volume + (p.source().ownLevel && p.source().measured ? p.source().loudness + 23 : 0)); if (p.position != 0) t.set("position", p.position); if (p.muted) t.set("mute", true);
+        t.set("pump", p.pump).set("space", p.space).set("bright", p.tone); if (p.notes) t.set("notes", writeNotes(s.timing.plain() ? p.notes : makeNotes(s.evenNotes(*p.notes))));
         tracks.add(std::move(t));
     }
     j.set("tracks", tracks); return j;
@@ -74,14 +74,15 @@ Json writeOldSong(const Song& s, const std::string& id) {
 
 static Json writeSource(const Source& s) {
     Json j = Json::makeObject();
-    if (s.kind == Source::Kind::sound) { j.set("type", "built-in sound").set("sound", s.sound); return j; }
-    j.set("type", "recording").set("file", s.file).set("fingerprint", s.fingerprint); if (s.measured) j.set("loudness", s.loudness);
+    if (s.kind == Source::Kind::sound) j.set("type", "built-in sound").set("sound", s.sound); else j.set("type", "recording").set("file", s.file).set("fingerprint", s.fingerprint);
+    if (s.measured) j.set("loudness", s.loudness); if (s.ownLevel) j.set("ownLevel", true); if (s.shift) j.set("shiftInSamples", (double) s.shift); if (!s.label.empty()) j.set("label", s.label);
     return j;
 }
 static Source readSource(const Json& j) {
-    Source s; if (j["type"].text() == "built-in sound") { s.sound = j["sound"].text(); return s; }
+    Source s; s.measured = j["loudness"].isNumber(); s.loudness = within(j["loudness"], 0, -200, 100); s.ownLevel = j["ownLevel"].truthy(); s.shift = (int64_t) within(j["shiftInSamples"], 0, -4e9, 4e9); s.label = j["label"].text();
+    if (j["type"].text() == "built-in sound") { s.sound = j["sound"].text(); return s; }
     if (j["type"].text() != "recording") throw FileError("This project uses a kind of sound this version of the program does not know.");
-    s.kind = Source::Kind::recording; s.file = j["file"].text(); s.fingerprint = j["fingerprint"].text(); s.measured = j["loudness"].isNumber(); s.loudness = j["loudness"].number();
+    s.kind = Source::Kind::recording; s.file = j["file"].text(); s.fingerprint = j["fingerprint"].text();
     if (s.file.find_first_of("/\\:") != std::string::npos) throw FileError("This project points to a recording outside its own folder.");
     return s;
 }
@@ -89,14 +90,19 @@ static Source readSource(const Json& j) {
 Json writeProject(const Song& s) {
     Json j = Json::makeObject(); j.set("program", "Song Workbench").set("version", kProjectVersion).set("title", s.title); if (!s.builtIn.empty()) j.set("builtIn", s.builtIn);
     j.set("sampleRate", s.rate > 0 ? Json(s.rate) : Json());
-    Json speed = Json::makeObject(); speed.set("bar", 1).set("beatsPerMinute", s.bpm).set("beatsPerBar", 4); j.set("speed", Json::makeList({ speed }));       // a list, ready for songs that change speed
+    Json speeds = Json::makeList(); for (auto& t : s.timing.changes()) { Json x = Json::makeObject(); x.set("bar", t.bar + 1).set("beatsPerMinute", t.bpm).set("beatsPerBar", t.beats).set("beatUnit", t.unit); speeds.add(std::move(x)); } j.set("speed", speeds);
+    j.set("firstBarStartsAt", s.timing.start()); if (s.key.known()) j.set("key", s.key.name());
+    Json guesses = Json::makeList(); if (s.guessedSpeed) guesses.add("speed"); if (s.guessedKey) guesses.add("key"); if (s.guessedSections) guesses.add("sections"); if (!guesses.list().empty()) j.set("guessed", guesses); if (s.unheard) j.set("stillToBeWorkedOut", true);
+    j.set("wholeSongCompressors", s.compressors).set("wholeSongVolume", s.volume).set("finalLoudness", s.finish);
     j.set("seconds", s.seconds); j.set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original");
     Json secs = Json::makeList(); for (auto& q : s.sections) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("name", q.name); secs.add(std::move(x)); } j.set("sections", secs);
-    if (s.hasOriginal) { Json x = writeSource(s.original); x.set("matchLoudness", s.matchOriginal); j.set("originalBand", x); }
+    if (s.hasOriginal) { Json x = writeSource(s.original); x.set("matchLoudness", s.matchOriginal); if (s.originalIsWhole) x.set("finishedMix", true); j.set("originalBand", x); }
     Json parts = Json::makeList();
     for (auto& p : s.parts) {
-        Json t = Json::makeObject(); t.set("id", p.id).set("name", p.name).set("role", startFor(p.role).id).set("volume", p.volume).set("tone", p.tone).set("space", p.space).set("pump", p.pump).set("muted", p.muted);
-        Json sources = Json::makeList(); for (auto& q : p.sources) sources.add(writeSource(q)); t.set("playing", p.chosen + 1).set("sources", sources);
+        Json t = Json::makeObject(); t.set("id", p.id).set("name", p.name).set("role", startFor(p.role).id).set("volume", p.volume).set("position", p.position).set("tone", p.tone).set("space", p.space).set("pump", p.pump).set("muted", p.muted);
+        Json sources = Json::makeList(); for (auto& q : p.sources) sources.add(writeSource(q)); t.set("playing", p.chosen + 1).set("sources", sources); if (!p.label.empty()) t.set("label", p.label); if (p.spare) t.set("spare", true);
+        if (p.colour) { char c[12]; std::snprintf(c, sizeof c, "#%06x", (unsigned) (p.colour & 0xffffff)); t.set("colour", c); }
+        if (!p.picks.empty()) { Json l = Json::makeList(); for (auto& q : p.picks) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("playing", q.source + 1); l.add(std::move(x)); } t.set("changes", l); }
         if (p.notes) t.set("notes", writeNotes(p.notes));
         parts.add(std::move(t));
     }
@@ -106,15 +112,20 @@ Json writeProject(const Song& s) {
 Song readProject(const Json& j) {
     if (j["program"].text() != "Song Workbench" || !j["parts"].isList()) throw FileError("This is not a Song Workbench project.");
     if (j["version"].number() > kProjectVersion) throw FileError("This project was made by a newer version of the program. Please update the program to open it.");
-    Song s; s.title = j["title"].text(); s.builtIn = j["builtIn"].text(); s.rate = j["sampleRate"].number(); s.bpm = j["speed"][0]["beatsPerMinute"].number(120); s.seconds = j["seconds"].number();
+    Song s; s.title = j["title"].text(); s.builtIn = j["builtIn"].text(); s.rate = j["sampleRate"].number(); { std::vector<Tempo> c; for (auto& t : j["speed"].list()) c.push_back({ (int) within(t["bar"], 1, 1, 1e6) - 1, within(t["beatsPerMinute"], 120, 0, 1e6), (int) within(t["beatsPerBar"], 4, 0, 1000), (int) within(t["beatUnit"], 4, 0, 1000) }); s.timing = Timing(within(j["firstBarStartsAt"], 0, 0, 3600), std::move(c)); }
+    keyFrom(j["key"].text(), s.key); for (auto& g : j["guessed"].list()) { if (g.text() == "speed") s.guessedSpeed = true; if (g.text() == "key") s.guessedKey = true; if (g.text() == "sections") s.guessedSections = true; } s.unheard = j["stillToBeWorkedOut"].truthy();
+    s.compressors = !j.has("wholeSongCompressors") || j["wholeSongCompressors"].truthy(); s.finish = !j.has("finalLoudness") || j["finalLoudness"].truthy(); s.volume = within(j["wholeSongVolume"], 0, -60, 24); s.seconds = j["seconds"].number();
     s.placement = j["synthPlacement"].text() == "original" ? Placement::original : Placement::balanced;
     for (auto& q : j["sections"].list()) s.sections.push_back({ std::max(0, (int) q["bar"].number(1) - 1), q["name"].text() });
-    if (j["originalBand"].isObject()) { s.hasOriginal = true; s.original = readSource(j["originalBand"]); s.matchOriginal = !j["originalBand"].has("matchLoudness") || j["originalBand"]["matchLoudness"].truthy(); }
+    if (j["originalBand"].isObject()) { s.hasOriginal = true; s.original = readSource(j["originalBand"]); s.matchOriginal = !j["originalBand"].has("matchLoudness") || j["originalBand"]["matchLoudness"].truthy(); s.originalIsWhole = j["originalBand"]["finishedMix"].truthy(); }
     for (auto& t : j["parts"].list()) {
         Part p; p.id = (int) t["id"].number(); if (p.id <= 0 || s.find(p.id)) p.id = s.newId(); p.name = t["name"].text(); if (!roleFrom(t["role"].text(), p.role)) p.role = Role::synth;
-        p.volume = within(t["volume"], 0, -60, 24); p.tone = within(t["tone"], 0, -1, 1); p.space = within(t["space"], 0, 0, 1); p.pump = within(t["pump"], 0, 0, 40); p.muted = t["muted"].truthy();
+        p.volume = within(t["volume"], 0, -60, 24); p.tone = within(t["tone"], 0, -1, 1); p.space = within(t["space"], 0, 0, 1); p.pump = within(t["pump"], 0, 0, 40); p.muted = t["muted"].truthy(); p.position = within(t["position"], 0, -1, 1); p.label = t["label"].text(); p.spare = t["spare"].truthy();
+        if (const auto c = t["colour"].text(); c.size() == 7 && c[0] == '#' && c.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos) p.colour = 0xff000000u | (uint32_t) std::stoul(c.substr(1), nullptr, 16);
         p.sources.clear(); for (auto& q : t["sources"].list()) p.sources.push_back(readSource(q)); if (p.sources.empty()) throw FileError("This project is damaged: one part has no sound.");
         p.chosen = (int) clampTo(t["playing"].number(1) - 1, 0, (double) p.sources.size() - 1);
+        for (auto& q : t["changes"].list()) if (const int k = (int) within(q["playing"], 0, 0, 1000) - 1; k >= 0 && k < (int) p.sources.size()) p.picks.push_back({ (int) within(q["bar"], 1, 1, 1e6) - 1, k });
+        std::stable_sort(p.picks.begin(), p.picks.end(), [](auto& a, auto& b) { return a.bar < b.bar; });
         if (t["notes"].isList()) p.notes = makeNotes(readNotes(t["notes"])); else if (!p.isRecording()) p.notes = makeNotes({});
         s.parts.push_back(std::move(p));
     }

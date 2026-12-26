@@ -3,21 +3,20 @@
 
 namespace wb {
 
-AudioRecipe recipeOf(const Song& s, const Part& p, const fs::path& folder) {
-    AudioRecipe r; r.rate = s.soundRate().perSecond;
-    if (p.isRecording()) { r.file = Library::recording(folder, p.source()); r.fingerprint = p.source().fingerprint; return r; }
-    r.sound = p.source().sound; r.notes = p.notes; r.bpm = s.bpm; r.seconds = s.seconds; r.placement = s.placement; return r;
+AudioRecipe recipeOf(const Song& s, const Part& p, int source, const fs::path& folder) {
+    AudioRecipe r; r.rate = s.soundRate().perSecond; const Source& q = p.sources[(size_t) source];
+    if (q.kind == Source::Kind::recording) { r.file = Library::recording(folder, q); r.fingerprint = q.fingerprint; return r; }
+    static const Notes none = makeNotes({}); r.sound = q.sound; r.notes = p.notes ? p.notes : none; r.timing = s.timing; r.seconds = s.seconds; r.placement = s.placement; return r;
 }
 AudioRecipe recipeOfOriginal(const Song& s, const fs::path& folder) { AudioRecipe r; r.rate = s.soundRate().perSecond; r.file = Library::recording(folder, s.original); r.fingerprint = s.original.fingerprint; return r; }
 
 Audio Studio::make(const AudioRecipe& r, BuildControl* control, std::string* note) {
-    if (!r.isRecording()) { PartRequest q; q.sound = r.sound; q.bpm = r.bpm; q.seconds = r.seconds; q.rate = { r.rate }; q.placement = r.placement; q.notes = r.notes; return buildPart(q, control); }
+    if (!r.isRecording()) { PartRequest q; q.sound = r.sound; q.bpm = r.timing.bpm(); q.seconds = r.seconds; q.rate = { r.rate }; q.placement = r.placement; q.notes = r.timing.plain() ? r.notes : std::make_shared<const std::vector<Note>>(evenNotes(*r.notes, r.timing)); return buildPart(q, control); }
     std::error_code e; if (r.fingerprint.empty() || !fs::exists(r.file, e)) throw FileError("The recording is missing. Drop \xe2\x80\x9c" + textFrom(r.file.filename()) + "\xe2\x80\x9d onto the window.");
-    const WavInfo i = readWavInfo(r.file);
+    const WavInfo i = readRecordingInfo(r.file);
     if (i.rate != r.rate) throw FileError("This recording has " + thousands(i.rate) + " samples a second, but the project runs at " + thousands(r.rate) + ". The program never changes a sample rate, so it is not used.");
-    WavAudio w = readWav(r.file, control); if (w.channels.empty() || w.channels.size() > 2) throw FileError("This recording has too many channels.");
+    auto a = readRecording(r.file, control);
     if (note && fingerprint(r.file) != r.fingerprint) *note = "This recording has been changed since it was added to the song.";
-    auto a = std::make_shared<PartAudio>(); a->rate = i.rate; a->origin = Origin::recording; a->left = std::move(w.channels[0]); if (w.channels.size() > 1) a->right = std::move(w.channels[1]);
     return a;
 }
 
@@ -45,7 +44,7 @@ void Studio::want(std::vector<AudioRecipe> list) {
 
 // Recent sounds no longer in use stay in memory, up to about 700 MB, so undo and redo need no waiting.
 void Studio::tidy() {
-    const auto size = [](const Job& j) { return j.audio ? (j.audio->left.size() + j.audio->right.size()) * sizeof(float) : 0; };
+    const auto size = [](const Job& j) { return j.audio ? j.audio->bytes() : 0; };
     for (;;) {
         size_t spare = 0; std::shared_ptr<Job> oldest;
         for (auto& j : jobs) if (!j->wanted && j->done && !j->waiting) { spare += size(*j); if (!oldest || j->used < oldest->used) oldest = j; }

@@ -1,0 +1,25 @@
+// Works out what each dropped file is, going by its name and folder: which stem, the finished mix, notes, or something else.
+// Nothing here opens a sound file. A wrong guess only means a wrong name or colour, which can be corrected on the screen.
+#pragma once
+#include "Song.h"
+
+namespace wb {
+
+enum class What { stem, whole, band, notes, songFile, project, analysis, lossy, ignored, unknown };     // band: everything but the vocals in one file
+
+struct Known {
+    What what = What::unknown; Role role = Role::other; bool sure = false;       // sure: the name says it
+    std::string name;                                                            // to show, for a stem or for notes
+    int set = 0;                                                                 // 0: the main stems. 1: a second, finer set of the same song
+};
+// paths: with their folders, "/" between them. The answers are in the same order.
+std::vector<Known> recognise(const std::vector<std::string>& paths);
+
+// A song title from the name of a ZIP or folder, or from what several file names share.
+std::string titleFrom(const std::string& name);
+std::string titleFrom(const std::vector<std::string>& paths);
+
+// The order parts are shown in.
+int placeOf(Role);
+
+} // namespace wb

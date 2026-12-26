@@ -39,7 +39,7 @@ TEST("Sounds: identical to the original at 48,000") {
             finalLevel(l, r, {}); CHECK_SAME(print(l), a); CHECK_SAME(print(r), b);
         } else if (kind == "wav") {
             std::vector<uint8_t> bytes; WavWriter w([&](const uint8_t* p, size_t n) { bytes.insert(bytes.end(), p, p + n); }, 48000, Depth::bits24, stereo->length());
-            for (int i = 0; i < stereo->length(); i += 1000) w.write(stereo->left.data() + i, stereo->right.data() + i, std::min(1000, stereo->length() - i));
+            for (int i = 0; i < stereo->length(); i += 1000) w.write(stereo->left.data() + i, stereo->right.data() + i, (int) std::min<int64_t>(1000, stereo->length() - i));
             char h[12]; std::snprintf(h, sizeof h, "%08x", checksum(bytes.data(), bytes.size())); CHECK_SAME(h, a);
             CHECK(bytes.size() == WavWriter::fileSize(Depth::bits24, stereo->length()));
         } else if (kind == "loudness") CHECK_NEAR(loudness(stereo->left.data(), stereo->right.data(), stereo->length(), {}), std::stod(a), 0);

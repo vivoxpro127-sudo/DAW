@@ -43,13 +43,14 @@ public:
     void setCardDelay(int samples) { cardDelay = samples; }
 
     const Listening& listening() const { return listen; }
-    void setSolo(int part); void setCompare(bool); void setAsFinished(bool);
+    void setSolo(int part); void setCompare(bool); void setMissing(bool); void setAsFinished(bool);        // missing: only what the original has and the stems have not
+    void setClick(bool); bool clicking() const { return click; }                 // a click on every beat, never saved
     bool repeating() const { return repeat; }
     void setRepeat(bool);
 
     void previewNote(const Part&, const Note&);                     // one note at a fixed level, unless the song is playing
 
-    struct PartState { Audio audio; std::string message; bool waiting = false; };
+    struct PartState { Takes takes; std::string message; bool waiting = false; };
     const PartState& state(int part) const;
     const PartState& originalState() const { return state(0); }
     bool waiting() const;                                           // anything still being built or loaded
@@ -60,14 +61,15 @@ private:
     void refresh(bool jump = false, bool mixChanged = true);         // mixChanged: the saved song would sound different
     void placeRepeat();
     void askGauge();
-    bool needed(const Part& p) const { return !p.muted || listen.solo == p.id; }
+    bool needed(const Part& p) const { return !p.muted || listen.solo == p.id || (listen.missing && countsAsStem(p)); }
+    void placeClick();
     int64_t samples(double s) const { return (int64_t) roundHalfUp(s * rate()); }
 
     Studio& studio; Gauge gauge; std::unique_ptr<Mixer> sound;
     Song song; fs::path folder; Listening listen; bool repeat = false, originalAsked = false;
     double rest = 0; int cardDelay = 0, endings = 0, repeatSection = 0;
-    struct Slot { AudioRecipe recipe; Audio playing; PartState state; bool on = false; };
-    std::map<int, Slot> slots; std::vector<Notes> pumpFrom; double pumpBpm = 0;
+    struct Slot { std::map<int, AudioRecipe> recipes; Part part; Takes playing; PartState state; bool on = false; };      // recipes: one for each version in use
+    std::map<int, Slot> slots; std::vector<Notes> pumpFrom; Timing pumpTiming, clickTiming; bool click = false; double clickSeconds = -1;
     uint64_t changeCount = 0;
     double bandLoudness = 0, finishedLoudness = 0; bool bandKnown = false, finishedKnown = false;
     uint64_t mixVersion = 1, askedBand = 0, askedFinished = 0, knownFinished = 0; std::chrono::steady_clock::time_point lastChange;

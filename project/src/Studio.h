@@ -14,13 +14,14 @@ using Audio = std::shared_ptr<const PartAudio>;
 
 // Everything that decides how one part sounds before the mixer. The same recipe always gives the same sound.
 struct AudioRecipe {
-    std::string sound; Notes notes; double bpm = 0, seconds = 0; Placement placement = Placement::balanced;    // a built part
+    std::string sound; Notes notes; Timing timing; double seconds = 0; Placement placement = Placement::balanced;    // a built part
     fs::path file; std::string fingerprint;                                                                    // or a recording
     double rate = 0;
     bool operator==(const AudioRecipe&) const = default;
     bool isRecording() const { return !file.empty(); }
 };
-AudioRecipe recipeOf(const Song&, const Part&, const fs::path& folder);
+AudioRecipe recipeOf(const Song&, const Part&, int source, const fs::path& folder);
+inline AudioRecipe recipeOf(const Song& s, const Part& p, const fs::path& folder) { return recipeOf(s, p, p.chosen, folder); }
 AudioRecipe recipeOfOriginal(const Song&, const fs::path& folder);
 
 class Studio {

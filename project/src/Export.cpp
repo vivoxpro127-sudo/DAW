@@ -24,18 +24,21 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
     const auto say = [&](const std::string& s) { if (tell) tell(s); };
     const auto check = [&] { if (control && control->cancelled) throw BuildCancelled(); };
     if (!c.mix && !c.parts && !c.notes && !c.song) throw FileError("Tick at least one thing to save.");
-    SaveReport report; const std::string name = cleanName(song.title); const Rate rate = song.soundRate();
+    SaveReport report; const std::string name = cleanName(song.title + (c.to >= 0 && !c.stretch.empty() ? " " + c.stretch : "")); const Rate rate = song.soundRate();
 
     MixPlan plan; plan.rate = rate; plan.seconds = song.seconds; std::vector<const Part*> parts;
     if (c.mix || c.parts) {
         say("Finishing the sounds\xe2\x80\xa6");
-        plan.pump = std::make_shared<Pump>(pumpNotes(song), song.bpm, rate);
+        plan.pump = std::make_shared<Pump>(pumpNotes(song), song.bpm(), rate); plan.compressors = song.compressors; plan.volume = song.volume;
+        if (c.to >= 0) { plan.from = (int64_t) roundHalfUp(c.from * rate.perSecond); plan.to = (int64_t) roundHalfUp(std::min(c.to, song.seconds) * rate.perSecond); if (plan.to <= plan.from) throw FileError("There is nothing between the start and the end you chose."); }
         for (auto& p : song.parts) if (!p.muted) {
-            const auto s = studio.waitFor(recipeOf(song, p, folder), control);
-            if (!s.audio) { report.warnings.push_back("\xe2\x80\x9c" + p.name + "\xe2\x80\x9d is not in the saved files. " + s.trouble); continue; }
-            if (!s.note.empty()) report.warnings.push_back(p.name + ": " + s.note);
-            plan.parts.push_back({ s.audio, plainStrip(p, true) }); parts.push_back(&p);
+            std::map<int, Audio> ready; std::string trouble;
+            for (int k : p.used()) { const auto s = studio.waitFor(recipeOf(song, p, k, folder), control); if (!s.audio) trouble = s.trouble; if (!s.note.empty()) report.warnings.push_back(p.name + ": " + s.note); ready[k] = s.audio; }
+            if (!trouble.empty()) { report.warnings.push_back("\xe2\x80\x9c" + p.name + "\xe2\x80\x9d is not in the saved files. " + trouble); continue; }
+            plan.parts.push_back({ takesFor(song, p, [&](int k) { return ready[k]; }), plainStrip(p, true) }); parts.push_back(&p);
         }
+        // nothing rings on after the end of untouched stems, so the saved song is exactly as long as they are
+        if (!song.compressors && std::none_of(parts.begin(), parts.end(), [](auto* p) { return p->space > 0; })) plan.tail = 0;
         if (parts.empty()) report.warnings.push_back("Every part is muted, so there was no sound to save.");
     }
 
@@ -50,9 +53,13 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
     };
     try {
         if (c.mix && !parts.empty()) {
-            say("Mixing the song\xe2\x80\xa6"); Rendered r = renderMix(plan, -1, control); finalLevel(r.left, r.right, rate, kFinishedLoudness); check(); wav(name + ".wav", r);
+            say("Mixing the song\xe2\x80\xa6"); Rendered r = renderMix(plan, -1, control); if (c.finish) finalLevel(r.left, r.right, rate, kFinishedLoudness);
+            else if (r.peak > 1 && c.depth != Depth::bits32) { const double over = 20 * std::log10(r.peak); report.warnings.push_back("The song is " + oneDecimal(std::max(.1, over)) + " dB too loud for this kind of file, so its loudest moments are cut off. Turn the whole song down by " + oneDecimal(std::ceil(over * 2) / 2) + " dB, or save as 32-bit."); }
+            check(); wav(name + ".wav", r);
         }
         if (c.parts) {
+            // without the compressors the parts add up to the saved song exactly, so they get its volume too
+            if (!song.compressors) for (auto& p : plan.parts) p.settings.volume += song.volume;
             std::set<std::string> used; const size_t side = (size_t) std::clamp((int) std::thread::hardware_concurrency() - 1, 1, 3);
             for (size_t i = 0; i < parts.size(); i += side) {
                 std::vector<std::future<Rendered>> work; const size_t end = std::min(parts.size(), i + side);
@@ -68,10 +75,55 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
         const auto add = [&](const std::string& n, const void* d, size_t size) { out.begin(path(n), size); out.write(d, size); out.end(); };
         if (c.notes) { const auto m = writeNoteFile(song); add(name + ".mid", m.data(), m.size()); }
         if (c.song) { const std::string j = writeOldSong(song, song.builtIn.empty() ? "song" : song.builtIn).write(); add(name + " song file.json", j.data(), j.size()); }
+        { const std::string t = sourceReport(song, c, report.warnings); add("About these files.txt", t.data(), t.size()); }
         say("Packing\xe2\x80\xa6"); if (out.zip) { out.zip->finish(); out.zip.reset(); }
         fs::rename(half, final, e); if (e) throw FileError("The file could not be put in place. It may be open in another program.");
     } catch (...) { out.zip.reset(); out.file.close(); fs::remove_all(half, e); throw; }
     report.where = final; return report;
+}
+
+std::string sourceReport(const Song& song, const SaveChoices& c, const std::vector<std::string>& warnings) {
+    std::string t; const auto line = [&](const std::string& s) { t += s + "\r\n"; }; const auto clock = [](double s) { char b[32]; std::snprintf(b, sizeof b, "%d:%05.2f", (int) s / 60, s - 60 * ((int) s / 60)); return std::string(b); };
+    const auto dB = [](double v) { return (v > 0 ? "+" : "") + oneDecimal(v) + " dB"; }; const double rate = song.soundRate().perSecond;
+    const auto speed = [](double v) { char b[32]; std::snprintf(b, sizeof b, std::abs(v - std::round(v)) < .005 ? "%.0f" : "%.2f", v); return std::string(b); };
+    line(song.title); line(std::string(song.title.empty() ? 0 : 40, '-')); line("Made with Song Workbench. The same song always gives the same files."); line("");
+    line("Samples a second: " + thousands(rate) + ", never changed"); line("Sound files: WAV, " + std::string(c.depth == Depth::bits16 ? "16-bit" : c.depth == Depth::bits24 ? "24-bit" : "32-bit floating point"));
+    if (c.to >= 0) line("Stretch: " + c.stretch + ", from " + clock(c.from) + " to " + clock(std::min(c.to, song.seconds)) + " (the notes and the song file hold the whole song)");
+    const auto& f = song.timing.at(0); line("Speed: " + std::string(song.timing.steady() ? "" : "changes, on average ") + speed(song.timing.steady() ? song.timing.feltSpeed() : song.bpm()) + " beats a minute, " + std::to_string(f.beats) + "/" + std::to_string(f.unit) + (song.guessedSpeed ? " (worked out from the sound, not confirmed)" : ""));
+    if (song.key.known()) line("Key: " + song.key.name() + (song.guessedKey ? " (worked out from the sound, not confirmed)" : ""));
+    line("Whole song: " + std::string(song.compressors ? "with" : "without") + " the whole-song compressors, volume " + dB(song.volume)); if (c.mix) line("Final loudness step: " + std::string(c.finish ? "yes, to " + oneDecimal(kFinishedLoudness) + " LUFS with peaks below -1 dB" : "no, saved exactly as it plays"));
+    line(""); line("Parts and where their sound comes from"); line("");
+    const auto source = [&](const Source& q) {
+        std::string s = q.kind == Source::Kind::recording ? (q.ownLevel ? "stem" : "recording") + std::string(" \"") + q.file + "\"" : "built-in sound \"" + std::string(recipeFor(q.sound).name) + "\", made by the program";
+        if (q.kind == Source::Kind::recording && !q.ownLevel && q.measured) s += ", its loudness matched by " + dB(q.match()); if (q.shift) s += ", moved " + thousands((double) std::abs(q.shift)) + " samples " + (q.shift > 0 ? "later" : "earlier"); return s;
+    };
+    for (auto& p : song.parts) {
+        line(p.name + (p.muted ? " (muted, so not in the files)" : "")); line("    " + source(p.source()));
+        for (auto& k : p.picks) line("    from bar " + std::to_string(k.bar + 1) + ": " + source(p.sources[(size_t) k.source]));
+        std::string s = "    volume " + dB(p.volume); if (p.position != 0) s += ", " + std::to_string((int) std::lround(std::abs(p.position) * 100)) + "% " + (p.position < 0 ? "left" : "right"); if (p.tone != 0) s += ", tone " + dB(p.tone * 10); if (p.space > 0) s += ", space " + std::to_string((int) std::lround(p.space * 100)) + "%"; if (p.pump > 0) s += ", pump " + dB(p.pump); line(s);
+    }
+    std::vector<std::pair<std::string, std::string>> files; const auto add = [&](const Source& q) { if (q.kind == Source::Kind::recording && std::none_of(files.begin(), files.end(), [&](auto& x) { return x.first == q.file; })) files.push_back({ q.file, q.fingerprint }); };
+    for (auto& p : song.parts) if (!p.muted) for (int k : p.used()) add(p.sources[(size_t) k]);
+    if (!files.empty()) { line(""); line("Fingerprints of the recordings (SHA-256), as proof of exactly which files were used"); line(""); for (auto& [n, x] : files) line("    " + n + "  " + x); }
+    if (!warnings.empty()) { line(""); line("Please note"); line(""); for (auto& w : warnings) line("    " + w); }
+    return t;
+}
+
+void packProject(const Song& song, const fs::path& folder, const fs::path& to, BuildControl* control) {
+    fs::path final = to; if (lower(textFrom(final.extension())) != ".zip") final += ".zip"; fs::path half = final; half += ".part"; std::error_code e;
+    std::set<std::string> files; const auto need = [&](const Source& q) { if (q.kind == Source::Kind::recording && !q.fingerprint.empty()) files.insert(q.file); };
+    for (auto& p : song.parts) for (auto& q : p.sources) need(q); if (song.hasOriginal) need(song.original);
+    try {
+        ZipWriter zip(half); const std::string name = cleanName(song.title); zip.add(name + "/project.json", writeProject(song).write(1)); size_t done = 0; std::vector<char> room(1 << 20);
+        for (auto& f : files) {
+            const fs::path p = folder / "Originals" / pathFrom(f); std::ifstream in(p, std::ios::binary); if (!in) throw FileError("\xe2\x80\x9c" + f + "\xe2\x80\x9d is missing from the project, so it was not packed.");
+            const auto size = (uint64_t) fs::file_size(p); zip.begin(name + "/Originals/" + f, size); uint64_t left = size;
+            while (left) { if (control && control->cancelled) throw BuildCancelled(); const auto n = (std::streamsize) std::min<uint64_t>(left, room.size()); in.read(room.data(), n); if (in.gcount() != n) throw FileError("\xe2\x80\x9c" + f + "\xe2\x80\x9d could not be read."); zip.write(room.data(), (size_t) n); left -= (uint64_t) n; }
+            zip.end(); done++; if (control) control->percent = (int) (100 * done / files.size());
+        }
+        zip.finish();
+    } catch (...) { fs::remove(half, e); throw; }
+    fs::rename(half, final, e); if (e) { std::error_code x; fs::remove(half, x); throw FileError("The file could not be put in place. It may be open in another program."); }
 }
 
 } // namespace wb

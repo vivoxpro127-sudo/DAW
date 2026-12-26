@@ -33,8 +33,8 @@ WavInfo parse(Source& s) {
     s.read(0, h, 12);
     const bool large = is(h, "RF64") || is(h, "BW64");
     if (!(is(h, "RIFF") || large) || !is(h + 8, "WAVE")) {
-        if (is(h, "fLaC")) throw WavError("This is a FLAC file. The program only uses WAV files, and never converts audio.");
-        throw WavError("This is not a WAV file. The program only uses WAV files, and never converts audio.");
+        if (is(h, "fLaC")) throw WavError("This is a FLAC file with the name of a WAV file.");
+        throw WavError("This is not a WAV or FLAC file. The program never uses sound that has lost quality, such as MP3.");
     }
     WavInfo w; uint64_t at = 12, longData = 0; bool haveFormat = false; int blockSize = 0;
     while (at + 8 <= s.size) {
@@ -51,6 +51,8 @@ WavInfo parse(Source& s) {
             const bool known = w.decimals ? w.bits == 32 || w.bits == 64 : w.bits == 8 || w.bits == 16 || w.bits == 24 || w.bits == 32;
             if (!known || w.channels < 1 || w.rate < 1 || blockSize != w.channels * w.bits / 8) throw WavError("This WAV file uses a kind of sound data the program does not know (" + std::to_string(w.bits) + "-bit).");
             haveFormat = true;
+        } else if (is(h, "bext") && n >= 346) {
+            s.read(body + 338, h, 8); w.stamp = (int64_t) get8(h);
         } else if (is(h, "data")) {
             if (!haveFormat) throw WavError("This WAV file is damaged: its description is missing.");
             if (large && n == 0xffffffffu) n = longData;
@@ -63,27 +65,33 @@ WavInfo parse(Source& s) {
     throw WavError("This WAV file is damaged: it holds no sound.");
 }
 
-WavAudio load(Source& s, BuildControl* control) {
-    WavAudio a; a.info = parse(s);
-    const auto& w = a.info; const int c = w.channels, bytes = w.bits / 8;
-    a.channels.assign((size_t) c, Samples((size_t) w.frames));
-    Bytes block; const int64_t step = 65536;
+void blocks(Source& s, const WavInfo& w, const std::function<void(int, const int32_t*, int)>& whole, const std::function<void(int, const float*, int)>& decimals, BuildControl* control) {
+    const int c = w.channels, bytes = w.bits / 8; const int64_t step = 65536;
+    Bytes block; std::vector<int32_t> v; Samples f32;
     for (int64_t f = 0; f < w.frames; f += step) {
-        if (control) { if (control->cancelled) throw BuildCancelled(); control->percent = (int) (100 * f / std::max<int64_t>(1, w.frames)); }
-        const int64_t n = std::min(step, w.frames - f);
-        block.resize((size_t) (n * c * bytes));
+        if (control) { if (control->cancelled) throw BuildCancelled(); control->percent = (int) (100 * f / w.frames); }
+        const int n = (int) std::min(step, w.frames - f); block.resize((size_t) (n * c * bytes));
         s.read(w.dataAt + (uint64_t) (f * c * bytes), block.data(), block.size());
-        const uint8_t* p = block.data();
-        for (int64_t i = 0; i < n; i++) for (int k = 0; k < c; k++, p += bytes) {
-            float v = 0;
-            if (w.decimals) { if (bytes == 4) std::memcpy(&v, p, 4); else { double d; std::memcpy(&d, p, 8); v = (float) d; } if (!std::isfinite(v)) v = 0; }
-            else if (bytes == 1) v = (float) ((p[0] - 128) / 128.0);
-            else if (bytes == 2) v = (float) ((int16_t) get2(p) / 32768.0);
-            else if (bytes == 3) v = (float) (((int32_t) ((uint32_t) p[0] << 8 | (uint32_t) p[1] << 16 | (uint32_t) p[2] << 24) >> 8) / 8388608.0);
-            else v = (float) ((int32_t) get4(p) / 2147483648.0);
-            a.channels[(size_t) k][(size_t) (f + i)] = v;
+        for (int k = 0; k < c; k++) {
+            const uint8_t* p = block.data() + k * bytes; const int next = c * bytes;
+            if (w.decimals) {
+                f32.resize((size_t) n);
+                for (int i = 0; i < n; i++, p += next) { float x = 0; if (bytes == 4) std::memcpy(&x, p, 4); else { double d; std::memcpy(&d, p, 8); x = (float) d; } f32[(size_t) i] = std::isfinite(x) ? x : 0; }
+                decimals(k, f32.data(), n);
+            } else {
+                v.resize((size_t) n);
+                for (int i = 0; i < n; i++, p += next) v[(size_t) i] = bytes == 1 ? p[0] - 128 : bytes == 2 ? (int16_t) get2(p) : bytes == 3 ? (int32_t) ((uint32_t) p[0] << 8 | (uint32_t) p[1] << 16 | (uint32_t) p[2] << 24) >> 8 : (int32_t) get4(p);
+                whole(k, v.data(), n);
+            }
         }
     }
+}
+
+WavAudio load(Source& s, BuildControl* control) {
+    WavAudio a; a.info = parse(s); a.channels.assign((size_t) a.info.channels, Samples()); for (auto& x : a.channels) x.reserve((size_t) a.info.frames);
+    const double unit = a.info.bits == 8 ? 128 : a.info.bits == 16 ? 32768 : a.info.bits == 24 ? 8388608 : 2147483648.0;
+    blocks(s, a.info, [&](int k, const int32_t* v, int n) { auto& x = a.channels[(size_t) k]; for (int i = 0; i < n; i++) x.push_back((float) (v[i] / unit)); },
+        [&](int k, const float* v, int n) { auto& x = a.channels[(size_t) k]; x.insert(x.end(), v, v + n); }, control);
     return a;
 }
 
@@ -104,6 +112,7 @@ std::string WavInfo::describe() const {
 
 WavInfo readWavInfo(const std::filesystem::path& p) { Source s = open(p); return parse(s); }
 WavAudio readWav(const std::filesystem::path& p, BuildControl* c) { Source s = open(p); return load(s, c); }
+void readWavBlocks(const std::filesystem::path& p, const std::function<void(int, const int32_t*, int)>& whole, const std::function<void(int, const float*, int)>& decimals, BuildControl* c) { Source s = open(p); const WavInfo w = parse(s); blocks(s, w, whole, decimals, c); }
 WavAudio readWav(const Bytes& b) { Source s; s.memory = &b; s.size = b.size(); return load(s, nullptr); }
 
 struct WavWriter::File { std::ofstream stream; };

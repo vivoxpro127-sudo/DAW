@@ -8,7 +8,8 @@ struct FileError : std::runtime_error { using std::runtime_error::runtime_error;
 
 struct NoteFile {
     struct Track { std::string name; bool drums = false; int instrument = 0; std::vector<Note> notes; };
-    double bpm = 120; std::vector<Track> tracks; std::vector<Section> sections;
+    Timing timing; bool hasSpeed = false, hasMeter = false;         // whether the file says so itself
+    Key key; std::vector<Track> tracks; std::vector<Section> sections;
     std::vector<std::string> ignored;       // things in the file that this version does not use yet, in plain words
 };
 

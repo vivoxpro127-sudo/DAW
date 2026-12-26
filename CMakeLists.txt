@@ -14,7 +14,7 @@ add_library(engine_options INTERFACE)
 if(MSVC)
   target_compile_options(engine_options INTERFACE /fp:precise /utf-8 /permissive- /W4 /wd4244 /wd4267 /wd4305)
 else()
-  target_compile_options(engine_options INTERFACE -ffp-contract=off -fno-fast-math -Wall -Wextra)
+  target_compile_options(engine_options INTERFACE -ffp-contract=off -fno-fast-math -Wall -Wextra -Wno-misleading-indentation -Wno-missing-field-initializers)
 endif()
 
 file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS engine/src/*.cpp engine/src/*.h)
@@ -60,7 +60,7 @@ if(WORKBENCH_APP)
   target_compile_definitions(SongWorkbench PRIVATE WORKBENCH_VERSION="${PROJECT_VERSION}" $<$<BOOL:${APP_FONTS}>:WORKBENCH_FONTS=1>
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_WASAPI=1 JUCE_ASIO=1 JUCE_DIRECTSOUND=0 JUCE_USE_MP3AUDIOFORMAT=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_REPORT_APP_USAGE=0)
   if(NOT MSVC)
-    target_compile_options(SongWorkbench PRIVATE -Wno-misleading-indentation)
+    target_compile_options(SongWorkbench PRIVATE -Wno-misleading-indentation -Wno-missing-field-initializers)
   endif()
   if(WIN32 AND NOT MSVC)        # Microsoft's linker does this by itself; without it Windows refuses to start the program
     target_sources(SongWorkbench PRIVATE tools/windows-from-linux/needs.rc)

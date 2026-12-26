@@ -38,7 +38,7 @@ TEST("Playing: what is heard matches what is saved") {
     Folder f; Song s = smallSong(); Studio studio; Desk d(studio); d.open(s, f.p); settle(d); Player p { d, {}, {} };
     // Started at any odd moment, it must still give the very same numbers. The mixer may wait up to 31 samples to line itself up.
     p.run(1237. / 48000); p.l.clear(); p.r.clear(); d.play(); p.run(s.seconds + 1); CHECK(!d.playing()); CHECK_NEAR(d.position(), 0, 0);
-    MixPlan plan; plan.rate = {}; plan.seconds = s.seconds; plan.pump = std::make_shared<Pump>(pumpNotes(s), s.bpm, Rate {}); for (auto& q : s.parts) plan.parts.push_back({ studio.waitFor(recipeOf(s, q, f.p)).audio, plainStrip(q, true) });
+    MixPlan plan; plan.rate = {}; plan.seconds = s.seconds; plan.pump = std::make_shared<Pump>(pumpNotes(s), s.bpm(), Rate {}); for (auto& q : s.parts) plan.parts.push_back({ { { studio.waitFor(recipeOf(s, q, f.p)).audio } }, plainStrip(q, true) });
     const auto saved = renderMix(plan); const size_t late = (size_t) d.mixer().delay() + 240; const auto closest = [&](const Samples& file, size_t from) { double best = 0; for (size_t w = 0; w < 32; w++) best = std::min(best, apart(p.l, late + w + from, file, from, (size_t) (s.seconds * 48000) - 2 * from)); return best; };
     const double x = closest(saved.left, 4800); std::printf("    difference %.1f dB\n", x); CHECK(x < -100);
     // and with the finished loudness switched on, it is the saved file itself
@@ -69,7 +69,7 @@ TEST("Playing: mute, solo, comparing and changing a sound, without clicks") {
     d.setSolo(0); d.setCompare(true); settle(d); p.run(1);                                        // the original band, matched in loudness
     for (int i = 0; i < 300; i++) { d.tick(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); } p.run(1); const double other = p.level((double) p.l.size() / 48000 - .8, (double) p.l.size() / 48000);
     std::printf("    built-in band %.1f dB, original band %.1f dB\n", normal, other); CHECK(std::abs(normal - other) < 4);
-    d.setCompare(false); p.run(.3); d.pause(); d.seek(0); d.play(); p.run(1); const size_t at = p.l.size(); s.parts[2].source().sound = "syn-soft"; d.update(s); settle(d); p.run(.5); CHECK(p.step((double) at / 48000, (double) p.l.size() / 48000) < std::max(.02, p.step((double) at / 48000 - .9, (double) at / 48000)) * 1.5); CHECK(d.state(3).audio == studio.look(recipeOf(s, s.parts[2], f.p)).audio);
+    d.setCompare(false); p.run(.3); d.pause(); d.seek(0); d.play(); p.run(1); const size_t at = p.l.size(); s.parts[2].source().sound = "syn-soft"; d.update(s); settle(d); p.run(.5); CHECK(p.step((double) at / 48000, (double) p.l.size() / 48000) < std::max(.02, p.step((double) at / 48000 - .9, (double) at / 48000)) * 1.5); CHECK(d.state(3).takes.at(0).audio == studio.look(recipeOf(s, s.parts[2], f.p)).audio);
     for (auto& q : s.parts) q.muted = true; d.update(s); p.run(3); CHECK(p.level((double) p.l.size() / 48000 - .3, (double) p.l.size() / 48000) < -70);
     d.pause(); p.run(.5); d.previewNote(s.parts[1], { 0, 2, 40, 100 }); const double t = (double) p.l.size() / 48000; p.run(.5); CHECK(p.level(t, t + .3) > -40);
     int told = 0; d.mixerWillChange = [&] { told++; }; s.rate = 96000; s.hasOriginal = false; d.update(s); CHECK(told == 1); CHECK_NEAR(d.mixer().rate().perSecond, 96000, 0); d.mixerWillChange = {};
@@ -80,7 +80,7 @@ TEST("Saving: the files, their names, their timing and the warnings") {
     s.parts[0].volume = 14; Studio studio; std::vector<std::string> said; SaveChoices c; c.parts = true;
     const auto r = saveFiles(s, f.p, studio, c, f.p / "out", [&](const std::string& t) { said.push_back(t); }); CHECK(r.where.filename() == "out.zip"); CHECK(said.front().find("Finishing") == 0 && said.back().find("Packing") == 0);
     CHECK(r.warnings.size() == 2 && holds(r.warnings[0], "Lost") && holds(r.warnings[1], "Drums")); ZipReader z(r.where); std::string names; for (auto& e : z.entries()) names += e.name + "|";
-    CHECK_SAME(names, "My song/My song.wav|My song/Parts/Drums.wav|My song/Parts/Same.wav|My song/Parts/Same 2.wav|My song/My song.mid|My song/My song song file.json|");
+    CHECK_SAME(names, "My song/My song.wav|My song/Parts/Drums.wav|My song/Parts/Same.wav|My song/Parts/Same 2.wav|My song/My song.mid|My song/My song song file.json|My song/About these files.txt|");
     const auto wav = [&](int i) { const std::string b = z.read(z.entries()[(size_t) i]); return readWav(std::vector<uint8_t>(b.begin(), b.end())); }; const auto mix = wav(0), bass = wav(2); CHECK_SAME(mix.info.describe(), bass.info.describe()); CHECK(mix.info.bits == 24 && mix.info.channels == 2 && mix.info.rate == 48000); CHECK(mix.info.frames == (int64_t) ((s.seconds + 1.5) * 48000) && bass.info.frames == mix.info.frames);
     CHECK_NEAR(loudness(mix.channels[0].data(), mix.channels[1].data(), (int) mix.info.frames, {}), -14, .3); float top = 0; for (auto& q : mix.channels) for (float x : q) top = std::max(top, std::abs(x)); CHECK(20 * std::log10(top) < -.99);
     // the song and its parts start together: the drums' first beat is at the same place in both

@@ -52,6 +52,8 @@ private:
 std::unique_ptr<Block> makeTone(Rate);
 // Pump with the beat: dips on every kick and snare. Control 0: 0 to 14 dB.
 std::unique_ptr<Block> makePumpDip(Rate);
+// Left to right. Control 0: -1 to 1. Control 1: whether the sound has one channel.
+std::unique_ptr<Block> makePosition(Rate);
 // Compressor: follows the method used by the Chrome browser, including the delay and boost it adds.
 // Controls: threshold dB, ratio, knee dB, attack s, release s.
 std::unique_ptr<Block> makeCompressor(Rate, double threshold, double ratio, double knee, double attack, double release);

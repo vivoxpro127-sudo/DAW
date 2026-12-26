@@ -119,7 +119,7 @@ void Library::remove(const fs::path& folder) const {
 }
 
 WavInfo Library::check(const Song& s, const fs::path& wav, const std::string& what) {
-    WavInfo i; try { i = readWavInfo(wav); } catch (const WavError& e) { throw FileError(what + ": " + e.what()); }
+    WavInfo i; try { i = readRecordingInfo(wav); } catch (const WavError& e) { throw FileError(what + ": " + e.what()); }
     if (i.channels > 2) throw FileError(what + ": this WAV file has " + std::to_string(i.channels) + " channels. The program uses one or two.");
     if (i.frames == 0) throw FileError(what + ": this WAV file is empty.");
     if (s.rate > 0 && i.rate != s.rate) throw FileError(what + ": this file has " + thousands(i.rate) + " samples a second, but the project runs at " + thousands(s.rate) + ", set by its first WAV file. The program never changes a file\xe2\x80\x99s sample rate. Please export the file again at " + thousands(s.rate) + ".");

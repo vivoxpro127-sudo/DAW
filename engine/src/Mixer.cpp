@@ -2,16 +2,16 @@
 
 namespace wb {
 
-struct Mixer::Clip { std::shared_ptr<const PartAudio> audio; };
+struct Mixer::Clip { Takes takes; int64_t length = 0; };           // length: for one note that is previewed
 struct Mixer::Strip {
-    Strip(int i, Kind k, Rate r) : id(i), kind(k), gain(r), share(r) { if (k == Kind::part) { chain.push_back(makeTone(r)); chain.push_back(makePumpDip(r)); } }
+    Strip(int i, Kind k, Rate r) : id(i), kind(k), gain(r), share(r) { if (k == Kind::part) { chain.push_back(makeTone(r)); chain.push_back(makePumpDip(r)); chain.push_back(makePosition(r)); } }
     const int id; const Kind kind;
     std::vector<std::unique_ptr<Block>> chain;          // later stages let the owner add to and reorder this
     std::atomic<float> gainTarget { 0 }, shareTarget { 0 }; std::atomic<bool> jump { true };
     Glide gain, share; Swap<const Clip> clip;
 };
 struct Mixer::Command {
-    enum Kind { addStrip, removeStrip, setClip, setPump, length, repeat, finalLevel, play, stop, preview } kind = stop;
+    enum Kind { addStrip, removeStrip, setClip, setPump, length, repeat, finalLevel, whole, play, stop, ring, preview } kind = stop;
     int id = 0; const void* thing = nullptr; Strip* strip = nullptr; int64_t a = 0, b = 0; bool on = false; double value = 0;
 };
 
@@ -26,12 +26,13 @@ struct Mixer::Inbox { Queue<Command, 4096> q; std::vector<Command> waiting; };  
 struct Mixer::Outbox { Queue<Finished, 8192> q; };
 
 Mixer::Mixer(Rate r, bool warmStart)
-    : sampleRate(r), seekFade(r.count(240)), swapFade(r.count(1440)), stopFade(r.count(960)), inbox(std::make_unique<Inbox>()), outbox(std::make_unique<Outbox>()), last(r) {
+    : sampleRate(r), seekFade(r.count(240)), swapFade(r.count(1440)), stopFade(r.count(960)), inbox(std::make_unique<Inbox>()), outbox(std::make_unique<Outbox>()), last(r), wholeGain(r, 1) {
     const Hit room = makeRoom(1.5, 11, r);
     echo = makeEcho(r, room.left, room.right);
     glue = makeCompressor(r, -16, 2, 10, .015, .2);
     limiter = makeCompressor(r, -3, 20, 0, .002, .1);
     dryL.assign((size_t) last.delay(), 0.f); dryR = dryL;
+    plainL.assign((size_t) (glue->delay() + limiter->delay()), 0.f); plainR = plainL;
     if (warmStart) {        // let the compressors settle, as they have by the time anyone presses play
         std::fill(busL, busL + chunk, 0.f); std::fill(busR, busR + chunk, 0.f);
         for (int i = 0; i < (int) (r.perSecond * .5); i += chunk) { glue->process(busL, busR, chunk, {}); limiter->process(busL, busR, chunk, {}); }
@@ -62,18 +63,24 @@ void Mixer::removeStrip(int id) { if (!known.erase(id)) return; Command c; c.kin
 void Mixer::setStrip(int id, const StripSettings& s, bool jump) {
     const auto f = known.find(id); if (f == known.end()) return;
     Strip& t = *f->second;
-    t.gainTarget = s.heard ? (float) decibels(s.volume) : 0.f; t.shareTarget = (float) (s.space * 1.2); if (jump) t.jump = true;
-    if (t.kind == Kind::part) { t.chain[0]->set(0, s.tone, jump); t.chain[1]->set(0, s.pump, jump); }
+    t.gainTarget = s.heard ? (float) decibels(s.volume) * (s.upsideDown ? -1.f : 1.f) : 0.f; t.shareTarget = (float) (s.space * 1.2); if (jump) t.jump = true;
+    if (t.kind == Kind::part) { t.chain[0]->set(0, s.tone, jump); t.chain[1]->set(0, s.pump, jump); t.chain[2]->set(0, s.position, jump); }
 }
 
-void Mixer::setClip(int id, std::shared_ptr<const PartAudio> a) { if (!known.count(id)) return; Command c; c.kind = Command::setClip; c.id = id; c.thing = a ? new Clip { std::move(a) } : nullptr; send(c); }
+void Mixer::setTakes(int id, Takes t) {
+    const auto f = known.find(id); if (f == known.end()) return; std::erase_if(t, [](auto& x) { return !x.audio; });
+    if (f->second->kind == Kind::part && !t.empty()) f->second->chain[2]->set(1, std::all_of(t.begin(), t.end(), [](auto& x) { return x.audio->oneChannel(); }));
+    Command c; c.kind = Command::setClip; c.id = id; c.thing = t.empty() ? nullptr : new Clip { std::move(t) }; send(c);
+}
+void Mixer::setWhole(bool on, double volume, bool jump) { Command c; c.kind = Command::whole; c.on = on; c.value = decibels(volume); c.a = jump; send(c); }
+void Mixer::letRing() { Command c; c.kind = Command::ring; send(c); }
 void Mixer::setPump(std::shared_ptr<const Pump> p) { Command c; c.kind = Command::setPump; c.thing = p ? new Pump(*p) : nullptr; send(c); }
 void Mixer::setLength(int64_t n) { Command c; c.kind = Command::length; c.a = n; send(c); }
 void Mixer::setRepeat(bool on, int64_t from, int64_t to) { Command c; c.kind = Command::repeat; c.on = on; c.a = from; c.b = to; send(c); }
 void Mixer::setFinalLevel(bool on, double g) { Command c; c.kind = Command::finalLevel; c.on = on; c.value = g; send(c); }
 void Mixer::play(int64_t from) { Command c; c.kind = Command::play; c.a = std::max<int64_t>(0, from); publicPosition = c.a; startedAt = c.a; publicPlaying = true; send(c); }
 void Mixer::stop() { Command c; c.kind = Command::stop; publicPlaying = false; send(c); }
-void Mixer::preview(std::shared_ptr<const PartAudio> a) { Command c; c.kind = Command::preview; c.thing = new Clip { std::move(a) }; send(c); }
+void Mixer::preview(std::shared_ptr<const PartAudio> a) { Command c; c.kind = Command::preview; const int64_t n = a->length(); c.thing = new Clip { { { std::move(a) } }, n }; send(c); }
 
 void Mixer::tidy() {
     Finished f;
@@ -142,6 +149,8 @@ void Mixer::obey(const Command& c) {
         case Command::length: length = c.a; break;
         case Command::repeat: repeat = c.on && c.b - c.a > seekFade * 4; repeatFrom = c.a; repeatTo = c.b; break;
         case Command::finalLevel: finalOn = c.on; if (c.on || finalMix == 0) last.setGain(c.value); break;
+        case Command::whole: compress = c.on; wholeGain.aim(c.value); if (c.a) { compressMix = c.on; wholeGain.jump(c.value); } break;
+        case Command::ring: isPlaying = false; publicPlaying = false; main = -1; for (auto& h : heads) if (h.on) h.step = -1.f / (float) seekFade; break;
         case Command::play: {
             // The browser's compressors work in blocks of 32 samples, counted from the start of a saved song. Waiting for the
             // same place in a block, at most 31 samples, makes playing give the very same numbers as saving.
@@ -158,13 +167,20 @@ void Mixer::startAtOnce(Tap t) {
 }
 
 void Mixer::readClip(const Clip* c, float level, float step, int n) {
-    if (!c || !c->audio) return;
-    const auto& a = *c->audio; const int64_t total = a.length();
-    for (auto& h : heads) if (h.on) {
-        const float *l = a.channel(0), *r = a.channel(1);
-        const int from = (int) std::clamp<int64_t>(-h.at, 0, n), to = (int) std::clamp<int64_t>(total - h.at, 0, n);
-        if (h.step == 0 && step == 0) { const float g = level * h.level; for (int i = from; i < to; i++) { partL[i] += l[h.at + i] * g; partR[i] += r[h.at + i] * g; } }
-        else for (int i = from; i < to; i++) { const float g = (level + step * (float) i) * std::clamp(h.level + h.step * (float) i, 0.f, 1.f); partL[i] += l[h.at + i] * g; partR[i] += r[h.at + i] * g; }
+    if (c) for (auto& t : c->takes) for (auto& h : heads) if (h.on) readTake(t, h, level, step, n);
+}
+void Mixer::readTake(const Take& t, const Head& h, float level, float step, int n) {
+    // the part of this stretch where the take is heard. Two takes cross over during "cross" samples around the border.
+    const int64_t cross = swapFade / 2, first = std::max(t.shift, t.from <= Take::kAlways ? t.shift : t.from - cross), end = std::min(t.shift + t.audio->length(), t.to >= -Take::kAlways ? t.shift + t.audio->length() : t.to + cross);
+    const int from = (int) std::clamp<int64_t>(first - h.at, 0, n), to = (int) std::clamp<int64_t>(end - h.at, 0, n); if (from >= to) return;
+    const float *l = t.audio->read(0, h.at + from - t.shift, to - from, roomL) - from, *r = t.audio->oneChannel() ? l : t.audio->read(1, h.at + from - t.shift, to - from, roomR) - from;
+    const bool opens = t.from > Take::kAlways && h.at + from < t.from + cross, closes = t.to < -Take::kAlways && h.at + to > t.to - cross;
+    if (h.step == 0 && step == 0 && !opens && !closes) { const float g = level * h.level * t.gain; for (int i = from; i < to; i++) { partL[i] += l[i] * g; partR[i] += r[i] * g; } return; }
+    for (int i = from; i < to; i++) {
+        float g = (level + step * (float) i) * std::clamp(h.level + h.step * (float) i, 0.f, 1.f) * t.gain;
+        if (opens) g *= std::clamp((float) (h.at + i - t.from + cross) / (float) (cross * 2), 0.f, 1.f);
+        if (closes) g *= std::clamp((float) (t.to + cross - h.at - i) / (float) (cross * 2), 0.f, 1.f);
+        partL[i] += l[i] * g; partR[i] += r[i] * g;
     }
 }
 
@@ -225,9 +241,21 @@ void Mixer::run(float* L, float* R, int n) {
 
     if (tap == Tap::bus) { std::copy(busL, busL + n, L); std::copy(busR, busR + n, R); }
     else {
-        glue->process(busL, busR, n, moment);
-        for (int i = 0; i < n; i++) { busL[i] *= 1.35f; busR[i] *= 1.35f; }
-        limiter->process(busL, busR, n, moment);
+        // the untouched sum is held back as long as the compressors take, so the two can be swapped smoothly
+        for (int i = 0; i < n; i++) { float &l = plainL[plainAt], &r = plainR[plainAt]; L[i] = l; R[i] = r; l = busL[i]; r = busR[i]; if (++plainAt == plainL.size()) plainAt = 0; }
+        if (compress || compressMix > 0) {
+            if (compressMix == 0) {                 // switched on while playing: start fresh, in step with the blocks of 32
+                glue->reset(); limiter->reset(); std::fill(partL, partL + 32, 0.f); std::fill(partR, partR + 32, 0.f); if (made) { glue->process(partL, partR, made, moment); limiter->process(partL, partR, made, moment); }
+            }
+            glue->process(busL, busR, n, moment);
+            for (int i = 0; i < n; i++) { busL[i] *= 1.35f; busR[i] *= 1.35f; }
+            limiter->process(busL, busR, n, moment);
+        }
+        if (const float aim = compress ? 1.f : 0.f; compressMix != aim || !compress) for (int i = 0; i < n; i++) {
+            if (compressMix != aim) compressMix = std::clamp(compressMix + (compress ? 1.f : -1.f) / (float) swapFade, 0.f, 1.f);
+            if (compressMix == 0) { busL[i] = L[i]; busR[i] = R[i]; } else { busL[i] = busL[i] * compressMix + L[i] * (1 - compressMix); busR[i] = busR[i] * compressMix + R[i] * (1 - compressMix); }
+        }
+        if (wholeGain.moving() || wholeGain.value() != 1) for (int i = 0; i < n; i++) { const float g = (float) wholeGain.next(); busL[i] *= g; busR[i] *= g; }
         // the final loudness step looks ahead, so the plain sound is held back equally to switch between them smoothly
         std::copy(busL, busL + n, L); std::copy(busR, busR + n, R);
         if (finalOn || finalMix > 0) last.process(L, R, n); else last.reset();
@@ -238,8 +266,8 @@ void Mixer::run(float* L, float* R, int n) {
             if (finalMix < 1) { L[i] = finalMix == 0 ? dl : L[i] * finalMix + dl * (1 - finalMix); R[i] = finalMix == 0 ? dr : R[i] * finalMix + dr * (1 - finalMix); }
         }
     }
-    if (note.now && note.now->audio) {
-        const auto& a = *note.now->audio; const int m = (int) std::min<int64_t>(n, a.length() - noteAt);
+    if (note.now) {
+        const auto& a = *note.now->takes[0].audio; const int m = (int) std::min<int64_t>(n, a.length() - noteAt);
         for (int i = 0; i < m; i++) { L[i] += a.channel(0)[noteAt + i] * .5f; R[i] += a.channel(1)[noteAt + i] * .5f; }
         noteAt += n; if (noteAt >= a.length()) swapIn(note, (const Clip*) nullptr, false);
     }
@@ -265,17 +293,20 @@ Rendered renderMix(const MixPlan& plan, int only, BuildControl* control, bool li
     for (int i = 0; i < (int) plan.parts.size(); i++) {
         auto s = plan.parts[(size_t) i].settings; if (only >= 0) s.heard = i == only;
         if (!s.heard) continue;
-        m.addStrip(i); m.setStrip(i, s, true); m.setClip(i, plan.parts[(size_t) i].audio);
+        m.addStrip(i); m.setStrip(i, s, true); m.setTakes(i, plan.parts[(size_t) i].takes);
     }
-    m.setPump(plan.pump);
+    m.setPump(plan.pump); m.setWhole(plan.compressors, plan.volume, true);
     const bool bus = only >= 0 || only == kWholeBus; m.startAtOnce(bus ? Mixer::Tap::bus : Mixer::Tap::finished);
-    const int64_t n = (int64_t) std::ceil((plan.seconds + kTailSeconds) * plan.rate.perSecond), late = bus ? 0 : m.delay();
-    Rendered o; o.left.resize((size_t) n); o.right.resize((size_t) n);
-    float l[1024], r[1024];
-    for (int64_t at = -late; at < n; at += 1024) {
+    // a stretch is worked out from the song's very beginning too, so it holds exactly what is heard when the song plays through it
+    const int64_t late = bus ? 0 : m.delay(), end = plan.to >= 0 ? plan.to : (int64_t) std::ceil(plan.seconds * plan.rate.perSecond - 1e-5), n = plan.to >= 0 ? end + (int64_t) std::ceil(plan.tail * plan.rate.perSecond) : (int64_t) std::ceil((plan.seconds + plan.tail) * plan.rate.perSecond - 1e-5);
+    Rendered o; o.left.resize((size_t) (n - plan.from)); o.right.resize((size_t) (n - plan.from));
+    float l[1024], r[1024]; bool ringing = plan.to < 0;
+    for (int64_t at = -late; at < n;) {
         if (control) { if (control->cancelled) throw BuildCancelled(); control->percent = (int) (100 * std::max<int64_t>(0, at) / n); }
-        m.process(l, r, 1024);
-        for (int i = 0; i < 1024; i++) if (at + i >= 0 && at + i < n) { o.left[(size_t) (at + i)] = l[i]; o.right[(size_t) (at + i)] = r[i]; o.peak = std::max({ o.peak, std::abs(l[i]), std::abs(r[i]) }); }
+        if (!ringing && at + late == end) { m.letRing(); ringing = true; }
+        const int size = (int) std::min<int64_t>(1024, ringing ? 1024 : end - at - late); m.process(l, r, size);
+        for (int i = 0; i < size; i++) if (at + i >= plan.from && at + i < n) { const auto k = (size_t) (at + i - plan.from); o.left[k] = l[i]; o.right[k] = r[i]; o.peak = std::max({ o.peak, std::abs(l[i]), std::abs(r[i]) }); }
+        at += size;
     }
     return o;
 }

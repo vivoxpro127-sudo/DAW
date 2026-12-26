@@ -6,9 +6,11 @@ namespace wb {
 
 const RoleStart& startFor(Role r) {
     static const RoleStart starts[] = {
-        { Role::drums, "drums", 0xffffd91a, 3, 0, .08, "drums-" }, { Role::bass, "bass", 0xffff5fa8, 1, 8, .15, "bass-" }, { Role::synth, "synth", 0xff35d6f5, -2, 6, .18, "syn-" },
-        { Role::guitar, "guitar", 0xff7be04a, -4, 3, .25, "gtr-" }, { Role::strings, "strings", 0xffff9a3d, -4, 4, .3, "str-" }, { Role::keys, "keys", 0xffb79bff, -4, 4, .22, "key-" },
-        { Role::brass, "brass", 0xffff7a59, -4, 0, .18, "syn-" }, { Role::lead, "lead", 0xff4d8dff, -2, 0, .22, "syn-" }, { Role::voice, "voice", 0xffe85bff, 4, 0, .12, "voice-" } };
+        { Role::drums, "drums", "Drums", 0xffffd91a, 3, 0, .08, "drums-", Role::drums }, { Role::bass, "bass", "Bass", 0xffff5fa8, 1, 8, .15, "bass-", Role::bass }, { Role::synth, "synth", "Synth", 0xff35d6f5, -2, 6, .18, "syn-", Role::synth },
+        { Role::guitar, "guitar", "Guitar", 0xff7be04a, -4, 3, .25, "gtr-", Role::guitar }, { Role::strings, "strings", "Strings", 0xffff9a3d, -4, 4, .3, "str-", Role::strings }, { Role::keys, "keys", "Keys", 0xffb79bff, -4, 4, .22, "key-", Role::keys },
+        { Role::brass, "brass", "Brass", 0xffff7a59, -4, 0, .18, "syn-", Role::brass }, { Role::lead, "lead", "Lead line", 0xff4d8dff, -2, 0, .22, "syn-", Role::lead }, { Role::voice, "voice", "Vocals", 0xffe85bff, 4, 0, .12, "voice-", Role::voice },
+        { Role::backing, "backing", "Backing vocals", 0xffffa6e8, 0, 0, .2, "voice-", Role::voice }, { Role::percussion, "percussion", "Percussion", 0xffffb31a, 0, 0, .1, "drums-", Role::drums }, { Role::woodwind, "woodwind", "Woodwind", 0xff3fd6a4, -4, 0, .2, "syn-", Role::brass },
+        { Role::effects, "effects", "Sound effects", 0xff9fb4c7, -6, 0, .2, "syn-", Role::synth }, { Role::other, "other", "Other", 0xffc2b59b, -4, 0, .18, "syn-", Role::synth } };
     return starts[(int) r];
 }
 
@@ -32,25 +34,52 @@ static bool sameNotes(const Notes& a, const Notes& b) {
 }
 
 bool Part::operator==(const Part& o) const {
-    return id == o.id && name == o.name && role == o.role && volume == o.volume && pump == o.pump && space == o.space && tone == o.tone && muted == o.muted && sources == o.sources && chosen == o.chosen && sameNotes(notes, o.notes);
+    return id == o.id && name == o.name && role == o.role && volume == o.volume && pump == o.pump && space == o.space && tone == o.tone && position == o.position && muted == o.muted && colour == o.colour && label == o.label && spare == o.spare
+        && sources == o.sources && chosen == o.chosen && picks == o.picks && sameNotes(notes, o.notes);
+}
+
+double Source::match() const { return kind == Kind::recording ? (ownLevel || !measured ? 0 : kPartLoudness - loudness) : ownLevel && measured ? loudness - kPartLoudness : 0; }
+
+int Part::sourceAt(int bar) const { int k = chosen; for (auto& p : picks) if (p.bar <= bar) k = p.source; return k; }
+std::vector<int> Part::used() const { std::vector<int> v { chosen }; for (auto& p : picks) if (std::find(v.begin(), v.end(), p.source) == v.end()) v.push_back(p.source); return v; }
+void Part::pick(int from, int to, int k) {
+    const int after = sourceAt(to); std::erase_if(picks, [&](auto& p) { return p.bar >= from && p.bar <= to; }); picks.push_back({ from, k }); picks.push_back({ to, after });
+    std::sort(picks.begin(), picks.end(), [](auto& a, auto& b) { return a.bar < b.bar; });
+    std::vector<Pick> tidy; for (auto& p : picks) if ((tidy.empty() ? chosen : tidy.back().source) != p.source) tidy.push_back(p); picks = std::move(tidy);
+}
+
+std::string Key::name() const { static const char* const flat[] = { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; static const char* const sharp[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B" }; return known() ? std::string(minor ? sharp[tonic] : flat[tonic]) + (minor ? " minor" : " major") : ""; }
+bool keyFrom(const std::string& s, Key& k) {
+    if (s.empty()) return false; const char c = s[0] >= 'a' ? (char) (s[0] - 32) : s[0]; static const int at[] = { 9, 11, 0, 2, 4, 5, 7 }; if (c < 'A' || c > 'G') return false; int t = at[c - 'A']; size_t i = 1;
+    if (i < s.size() && s[i] == '#') { t++; i++; } else if (s.compare(i, 3, "\xe2\x99\xaf") == 0) { t++; i += 3; } else if (s.compare(i, 3, "\xe2\x99\xad") == 0) { t += 11; i += 3; } else if (i < s.size() && s[i] == 'b') { t += 11; i++; }
+    const std::string rest = lower(s.substr(i)); size_t a = 0; while (a < rest.size() && (rest[a] == ' ' || rest[a] == '-' || rest[a] == ':')) a++; const std::string word = rest.substr(a);
+    const bool minor = word == "m" || word.rfind("min", 0) == 0, major = word.empty() || word.rfind("maj", 0) == 0; if (!minor && !major) return false; k = { t % 12, minor }; return true;
 }
 
 std::vector<Section> Song::shownSections() const {
     if (!sections.empty()) return sections;
-    std::vector<Section> s; for (int i = 0; i < std::max(1, (int) std::ceil(seconds / bar() / 8)); i++) s.push_back({ i * 8, "Bar " + std::to_string(i * 8 + 1) }); return s;
+    std::vector<Section> s; for (int i = 0; i == 0 || i * 8 < bars(); i++) s.push_back({ i * 8, "Bar " + std::to_string(i * 8 + 1) }); return s;
 }
-int Song::sectionAt(double at) const { const auto s = shownSections(); int k = 0; for (size_t i = 0; i < s.size(); i++) if (at >= s[i].bar * bar() - .02) k = (int) i; return k; }
-double Song::sectionStart(int i) const { const auto s = shownSections(); return i >= 0 && i < (int) s.size() ? std::min(seconds, s[(size_t) i].bar * bar()) : 0; }
-double Song::sectionEnd(int i) const { const auto s = shownSections(); return i + 1 < (int) s.size() ? std::min(seconds, s[(size_t) i + 1].bar * bar()) : seconds; }
+int Song::sectionAt(double at) const { const auto s = shownSections(); int k = 0; for (size_t i = 0; i < s.size(); i++) if (at >= timing.secondsOfBar(s[i].bar) - .02) k = (int) i; return k; }
+double Song::sectionStart(int i) const { const auto s = shownSections(); return i >= 0 && i < (int) s.size() ? std::min(seconds, timing.secondsOfBar(s[(size_t) i].bar)) : 0; }
+double Song::sectionEnd(int i) const { const auto s = shownSections(); return i + 1 < (int) s.size() ? std::min(seconds, timing.secondsOfBar(s[(size_t) i + 1].bar)) : seconds; }
 
-double Song::notesEnd() const { double e = 0; for (auto& p : parts) if (p.notes) for (auto& n : *p.notes) e = std::max(e, n.start + n.length); return e * step(); }
+double Song::notesEnd() const { double e = 0; for (auto& p : parts) if (p.notes) for (auto& n : *p.notes) e = std::max(e, n.start + n.length); return timing.seconds(e); }
+bool Song::hasStems() const { return std::any_of(parts.begin(), parts.end(), [](auto& p) { return p.isRecording() && p.source().ownLevel; }); }
+std::vector<Note> Song::evenNotes(const std::vector<Note>& v) const { return wb::evenNotes(v, timing); }
 Part* Song::find(int id) { for (auto& p : parts) if (p.id == id) return &p; return nullptr; }
 const Part* Song::find(int id) const { return const_cast<Song*>(this)->find(id); }
 int Song::newId() const { int n = 1; for (auto& p : parts) n = std::max(n, p.id + 1); return n; }
 
 bool Song::holdsStyle(const Style& s) const {
-    for (auto& p : parts) if (p.notes && p.role != Role::voice && p.source().sound != s.sounds[(size_t) p.role]) return false;
-    return true;
+    for (auto& p : parts) if (p.playsSounds() && *s.soundFor(p.role) && p.source().sound != s.soundFor(p.role)) return false;
+    return std::any_of(parts.begin(), parts.end(), [](auto& p) { return p.playsSounds(); });
+}
+
+std::vector<Note> evenNotes(const std::vector<Note>& v, const Timing& t) {
+    if (t.plain()) return v; std::vector<Note> o = v;
+    for (auto& n : o) { const double a = t.seconds(n.start), b = t.seconds(n.start + n.length); n.start = a / t.step(); n.length = (b - a) / t.step(); }
+    return o;
 }
 
 Notes makeNotes(std::vector<Note> v) {

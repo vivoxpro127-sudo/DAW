@@ -1,21 +1,23 @@
 // What a song is: its parts, notes, sections and settings. Copies are cheap, because note lists are shared until changed.
 #pragma once
 #include "Mixer.h"
+#include "Timing.h"
 
 #include <array>
 #include <filesystem>
 
 namespace wb {
 
-enum class Role { drums, bass, synth, guitar, strings, keys, brass, lead, voice };
-constexpr int roleCount = 9;
+// The first nine are the web page's. The others were added for stems, and count as one of the nine where the web page is concerned.
+enum class Role { drums, bass, synth, guitar, strings, keys, brass, lead, voice, backing, percussion, woodwind, effects, other };
+constexpr int roleCount = 14, oldRoleCount = 9;
 
-// What each role starts with: colour, volume, pump, space, and the family of sounds listed first.
-struct RoleStart { Role role; const char* id; uint32_t colour; double volume, pump, space; const char* family; };
+// What each role starts with: colour, volume, pump, space, and the family of sounds listed first. The last three are for built-in sounds.
+struct RoleStart { Role role; const char* id; const char* label; uint32_t colour; double volume, pump, space; const char* family; Role old; };
 const RoleStart& startFor(Role);
 bool roleFrom(const std::string& id, Role&);
 
-struct Style { const char* name; std::array<const char*, roleCount> sounds; };      // voice is empty: styles leave voices alone
+struct Style { const char* name; std::array<const char*, oldRoleCount> sounds; const char* soundFor(Role r) const { return sounds[(size_t) startFor(r).old]; } };      // voice is empty: styles leave voices alone
 const std::vector<Style>& styles();
 
 // Where a part's sound comes from. A part can hold several, so replacements can be compared later on.
@@ -24,50 +26,77 @@ struct Source {
     std::string sound;                      // for a built-in sound: its recipe
     std::string file, fingerprint;          // for a recording: its name in the Originals folder, and proof that it has not changed
     double loudness = 0; bool measured = false;
+    // A stem plays exactly as it is in its file. Other recordings are matched to the loudness of the built-in sounds.
+    // For a built-in sound that stands in for a stem: it plays at the stem's loudness.
+    bool ownLevel = false;
+    int64_t shift = 0;                      // nudged: this many samples later, or earlier if below 0
+    std::string label;                      // where this version came from, if there are several
+    double match() const;                   // dB to add before the volume
     bool operator==(const Source&) const = default;
 };
+struct Pick { int bar = 0, source = 0; bool operator==(const Pick&) const = default; };         // from this bar on, play this version
 
 using Notes = std::shared_ptr<const std::vector<Note>>;
 
 struct Part {
     int id = 0;
     std::string name; Role role = Role::synth;
-    double volume = 0, pump = 0, space = 0, tone = 0; bool muted = false;
-    Notes notes;                            // none for a recording
-    std::vector<Source> sources { Source {} }; int chosen = 0;
+    double volume = 0, pump = 0, space = 0, tone = 0, position = 0; bool muted = false;      // position: -1 left to 1 right
+    uint32_t colour = 0; std::string label; // the owner's own colour and note. 0: the role's colour
+    bool spare = false;                     // holds the same music as other parts, so it does not count when the stems are added up
+    Notes notes;                            // a recording can have notes too, if a note file came with it
+    std::vector<Source> sources { Source {} }; int chosen = 0; std::vector<Pick> picks;       // picks: another version in some sections
 
     const Source& source() const { return sources[(size_t) chosen]; }
     Source& source() { return sources[(size_t) chosen]; }
     bool isRecording() const { return source().kind == Source::Kind::recording; }
-    bool isDrums() const { return role == Role::drums; }
+    bool isDrums() const { return role == Role::drums || role == Role::percussion; }
+    bool isVoice() const { return role == Role::voice || role == Role::backing; }
+    bool playsSounds() const { return notes && !isRecording(); }
+    std::vector<int> used() const;          // every version that is heard somewhere, the chosen one first
+    int sourceAt(int bar) const;
+    void pick(int fromBar, int toBar, int source);          // plays this version in these bars only
     bool operator==(const Part&) const;
 };
 
 struct Section { int bar = 0; std::string name; bool operator==(const Section&) const = default; };        // the first bar is 0
 
+// 0 is C. Below 0: not known.
+struct Key { int tonic = -1; bool minor = false; bool known() const { return tonic >= 0; } std::string name() const; bool operator==(const Key&) const = default; };
+bool keyFrom(const std::string&, Key&);     // "F# minor", "Bb", "Am"
+
 struct Song {
     std::string title;
     std::string builtIn;                    // the name of the supplied song this is a copy of, if any
     double rate = 0;                        // 0 until the first recording decides it
-    double bpm = 120, seconds = 0;
-    std::vector<Section> sections;
+    Timing timing; double seconds = 0;
+    Key key; std::vector<Section> sections;
+    bool guessedSpeed = false, guessedKey = false, guessedSections = false, unheard = false;       // worked out from the sound and not yet confirmed. unheard: still to be worked out
     std::vector<Part> parts;
     Source original; bool hasOriginal = false, matchOriginal = true;    // the original band, to compare with
+    bool originalIsWhole = false;                                       // the original is the finished mix with its vocals, not only the band
     Placement placement = Placement::balanced;
+    bool compressors = true; double volume = 0;                         // for the whole song. Songs made of stems start without the compressors
+    bool finish = true;                                                 // bring the saved song to an even loudness
 
     bool operator==(const Song&) const = default;
     Rate soundRate() const { return { rate > 0 ? rate : kReferenceRate }; }
-    double step() const { return 60 / bpm / 4; }            // seconds in a quarter-beat
-    double bar() const { return 240 / bpm; }
+    double bpm() const { return timing.bpm(); }
+    double step() const { return timing.step(); }           // seconds in a quarter-beat, at the main speed
+    double bar() const { return timing.changes()[0].steps() * step(); }
+    int bars() const { return std::max(1, timing.barAt(seconds - .001) + 1); }
+    bool hasStems() const;                                  // recordings that play at their own level
     std::vector<Section> shownSections() const;             // one every 8 bars if the song has none
     int sectionAt(double seconds) const;
     double sectionStart(int) const, sectionEnd(int) const;
     double notesEnd() const;                                // seconds
+    std::vector<Note> evenNotes(const std::vector<Note>&) const;        // the same notes for a song at one steady speed, sounding at the same moments
     Part* find(int id); const Part* find(int id) const;
     int newId() const;
     bool holdsStyle(const Style&) const;
 };
 
+std::vector<Note> evenNotes(const std::vector<Note>&, const Timing&);
 // Notes sorted by start, each with its own hidden number so that chosen notes stay chosen after undo.
 Notes makeNotes(std::vector<Note>);
 

@@ -18,11 +18,11 @@ MixPlan testSong(Rate rate, Placement placement, bool browserPump) {
             q.sound = "key-bell"; q.notes = std::make_shared<std::vector<Note>>(notesFrom(phrases["line"]));
             auto a = buildPart(q); for (auto* c : { &a->left, &a->right }) for (auto& v : *c) v = (float) (v * .3);
             s.volume += kPartLoudness - roundHalfUp(loudness(a->left.data(), a->right.data(), a->length(), rate) * 10) / 10;
-            plan.parts.push_back({ a, s });
+            plan.parts.push_back({ { { a } }, s });
         } else {
             q.sound = t["sound"].text(); q.notes = std::make_shared<std::vector<Note>>(notesFrom(phrases[t["notes"].text()]));
             if (t["role"].text() == "drums") plan.pump = browserPump ? std::make_shared<Pump>(Pump::likeTheBrowser(pumpCurve(*q.notes, bpm, seconds, 8000), 8000, rate)) : std::make_shared<Pump>(*q.notes, bpm, rate);
-            plan.parts.push_back({ buildPart(q), s });
+            plan.parts.push_back({ { { buildPart(q) } }, s });
         }
     }
     return plan;
