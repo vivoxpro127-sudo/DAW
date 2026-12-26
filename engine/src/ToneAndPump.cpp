@@ -24,7 +24,7 @@ public:
         for (auto& f : side) { if (std::abs(f.z1) < 1e-20) f.z1 = 0; if (std::abs(f.z2) < 1e-20) f.z2 = 0; }
     }
 private:
-    void update() { for (auto& f : side) f.set(FilterType::highShelf, 2400, std::sqrt(.5), amount.value() * 10, rate.perSecond); }
+    void update() { for (auto& f : side) f.set(FilterType::highShelf, 2400, std::sqrt(.5), amount.value() * 10, rate); }
     const Rate rate; Glide amount; Biquad side[2];
 };
 

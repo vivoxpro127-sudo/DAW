@@ -64,7 +64,7 @@ Hit makeHit(Drum kind, const DrumKit& K, int seed, Rate rate, double noteNumber)
     const int n = kind == Drum::tom ? (int) ((int) (seconds * SR) / faster) : (int) (seconds * SR);
     Hit hit { Samples((size_t) n), Samples((size_t) n) };
     float *L = hit.left.data(), *R = hit.right.data();
-    Noise w(r, rate), w2(r, rate);                          // separate streams for left and right
+    Noise w(r, rate), w2(r, rate, 1);                          // separate streams for left and right
     const auto both = [&](std::initializer_list<ToneFilter> list) { for (float* x : { L, R }) for (auto& t : list) filterWhole(x, n, t, rate); };
 
     if (kind == Drum::kick) {
@@ -129,7 +129,9 @@ Hit makeHit(Drum kind, const DrumKit& K, int seed, Rate rate, double noteNumber)
         if (kind == Drum::shaker) both({ { FilterType::highPass, 5500, .7 } });
     }
     double m = 0;
-    for (int i = 0; i < n; i++) m = std::max({ m, (double) std::abs(L[i]), (double) std::abs(R[i]) });
+    // the loudest moment, looked for equally often at every rate: looking more often would find more of them
+    if (rate.isReference()) for (int i = 0; i < n; i++) m = std::max({ m, (double) std::abs(L[i]), (double) std::abs(R[i]) });
+    else for (double at = 0; at < n; at += rate.scale()) m = std::max({ m, (double) std::abs(L[(size_t) at]), (double) std::abs(R[(size_t) at]) });
     const double g = 1 / (m != 0 ? m : 1), fade = kind == Drum::tom ? 300 * rate.scale() / faster : rate.count(300);
     for (int i = 0; i < n; i++) { const double f = g * (i > n - fade ? (n - i) / fade : 1); L[i] = (float) (L[i] * f); R[i] = (float) (R[i] * f); }
     return hit;

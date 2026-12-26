@@ -29,8 +29,6 @@ struct Rate {
     double scale() const { return perSecond / kReferenceRate; }
     bool isReference() const { return perSecond == kReferenceRate; }
     int count(double samplesAt48k) const { return isReference() ? (int) samplesAt48k : std::max(1, (int) roundHalfUp(samplesAt48k * scale())); }
-    // A smoothing amount applied once per sample at 48,000, adjusted to act equally fast at this rate.
-    double smoothing(double at48k) const { return isReference() ? at48k : 1 - fdlibm::pow(1 - at48k, 1 / scale()); }
 };
 
 // The original's own random numbers. The same starting number always gives the same sound.
@@ -42,6 +40,7 @@ public:
         if (state == 0) state = 1;
     }
     double next() { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state / 4294967296.0; }
+    void skip(int64_t n) { while (n-- > 0) next(); }
 private:
     uint32_t state;
 };

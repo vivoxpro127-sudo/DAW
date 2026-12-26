@@ -10,12 +10,13 @@ Hit makeRoom(double sec, int seed, Rate rate) {
     for (Samples* side : { &room.left, &room.right }) {
         float* x = side->data();
         Noise noise(r, rate);
-        double lp = 0, e = 0;
+        double lp = 0, e = 0; Smoother soften;
         for (int i = 0; i < n; i++) {
-            const double t = i / SR, c = rate.smoothing(.16 + .6 * fdlibm::exp(-t / (sec * .35)));
-            lp += c * (noise.next() - lp);
+            const double t = i / SR, c = .16 + .6 * fdlibm::exp(-t / (sec * .35));
+            if (rate.isReference()) lp += c * (noise.next() - lp); else { if (i % 64 == 0) soften.set(c, rate); lp = soften.next(noise.next()); }
             x[i] = (float) (t < .012 ? 0 : lp * fdlibm::pow(10, -3 * t / sec) * std::min(1.0, (t - .012) / .01));
         }
+        noise.keepInStep((int) (sec * 1.6 * kReferenceRate));
         filterWhole(x, n, { FilterType::highPass, 260, .7 }, rate);
         for (int i = 0; i < n; i++) e += (double) x[i] * x[i];
         // the same strength for every tone at every rate

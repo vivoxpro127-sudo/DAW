@@ -35,12 +35,16 @@ std::shared_ptr<PartAudio> buildPart(const PartRequest& q, BuildControl* control
         for (size_t i = 0; i < notes.size(); i++) {
             check();
             const double a = roundHalfUp(notes[i].start * step);
-            if (a < n && a >= 0) generator->add(canvas, { (int) a, std::max(q.rate.count(600), (int) roundHalfUp(notes[i].length * step)), notes[i].pitch, clampTo(notes[i].strength / 110, .1, 1.15) }, random);
+            if (a < n && a >= 0) {
+                const double step48 = 60 / q.bpm / 4 * kReferenceRate;
+                generator->add(canvas, { (int) a, std::max(q.rate.count(600), (int) roundHalfUp(notes[i].length * step)), notes[i].pitch, clampTo(notes[i].strength / 110, .1, 1.15),
+                    std::max(600, (int) roundHalfUp(notes[i].length * step48)), (int) (std::ceil(q.seconds * kReferenceRate) - roundHalfUp(notes[i].start * step48)) }, random);
+            }
             if (control && i % 40 == 0) control->percent = (int) roundHalfUp(100.0 * (double) i / (double) notes.size());
         }
         if (P.evenOut || P.drive != 0) {
             double m = 0;
-            for (int i = 0; i < n; i += 3) m = std::max(m, (double) std::abs(L[i]));
+            for (double i = 0; i < n; i += 3 * q.rate.scale()) m = std::max(m, (double) std::abs(L[(size_t) i]));
             if (m != 0) { const double g = .8 / m; for (int i = 0; i < n; i++) { L[i] = (float) (L[i] * g); if (R != L) R[i] = (float) (R[i] * g); } }
         }
         for (auto& s : spans) {

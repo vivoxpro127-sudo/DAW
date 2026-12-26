@@ -2,36 +2,12 @@
 // adding up an echo for every sample, but far faster. The room starts with 12 ms of silence, and that head start is
 // used for the sums, so the echo is never late.
 #include "Block.h"
+#include "Fourier.h"
 
-#include <complex>
 #include <stdexcept>
 
 namespace wb {
 namespace {
-
-// A plain Fourier transform of a power-of-two length, real and imaginary parts kept apart.
-class Fourier {
-public:
-    explicit Fourier(int size) : n(size), order((size_t) size), c((size_t) size), s((size_t) size) {
-        int bits = 0; while ((1 << bits) < n) bits++;
-        for (int i = 0; i < n; i++) { int r = 0; for (int b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); order[(size_t) i] = r; }
-        // one run of turning values per stage, so each stage reads straight through
-        for (int half = 1; half < n; half *= 2) for (int k = 0; k < half; k++) { c[(size_t) (half + k)] = (float) fdlibm::cos(kPi * k / half); s[(size_t) (half + k)] = (float) -fdlibm::sin(kPi * k / half); }
-    }
-    void forward(float* re, float* im) const {
-        for (int i = 0; i < n; i++) { const int j = order[(size_t) i]; if (j > i) { std::swap(re[i], re[j]); std::swap(im[i], im[j]); } }
-        for (int half = 1; half < n; half *= 2) {
-            const float *wr = c.data() + half, *wi = s.data() + half;
-            for (int b = 0; b < n; b += half * 2) {
-                float *ar = re + b, *ai = im + b, *br = ar + half, *bi = ai + half;
-                for (int k = 0; k < half; k++) { const float xr = br[k] * wr[k] - bi[k] * wi[k], xi = br[k] * wi[k] + bi[k] * wr[k]; br[k] = ar[k] - xr; bi[k] = ai[k] - xi; ar[k] += xr; ai[k] += xi; }
-            }
-        }
-    }
-    void backward(float* re, float* im) const { forward(im, re); }       // without dividing by n
-private:
-    int n; std::vector<int> order; Samples c, s;
-};
 
 class Echo final : public Block {
 public:
@@ -39,7 +15,7 @@ public:
         size_t silent = 0; while (silent < left.size() && left[silent] == 0 && right[silent] == 0) silent++;
         piece = 64; while ((size_t) piece * 2 <= silent && piece < 8192) piece *= 2;
         if ((size_t) piece > silent) throw std::runtime_error("This room has no silence at its start, so its echo would be late.");
-        size = piece * 2; bins = piece + 1; fourier = std::make_unique<Fourier>(size);
+        size = piece * 2; bins = piece + 1; fourier = std::make_unique<Fourier<float>>(size);
         pieces = (int) ((left.size() - (size_t) piece + (size_t) piece - 1) / (size_t) piece);
         const size_t all = (size_t) (pieces * bins);
         for (auto* v : { &hlr, &hli, &hrr, &hri, &xlr, &xli, &xrr, &xri }) v->assign(all, 0.f);
@@ -107,7 +83,7 @@ private:
 
     const int64_t length;
     int piece = 0, size = 0, bins = 0, pieces = 0, fill = 0, done = 1, newest = 0;
-    std::unique_ptr<Fourier> fourier;
+    std::unique_ptr<Fourier<float>> fourier;
     Samples hlr, hli, hrr, hri, xlr, xli, xrr, xri, re, im, inL, inR, outL, outR, slr, sli, srr, sri;
 };
 

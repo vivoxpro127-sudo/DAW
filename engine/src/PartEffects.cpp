@@ -38,6 +38,14 @@ void chorus(float* L, float* R, int n, ChorusKind kind, Rate rate) {
     const int mask = m - 1, refresh = rate.count(16), T = K.voices;
     Samples B1(m), B2(m);
     double dl[3] = {};
+    // Reading between two samples softens the highest tones, and that softness is part of the sound. At high rates,
+    // read two points as far apart in time as they are at 48,000. A smooth curve finds points between samples.
+    const double apart = rate.scale(); const bool spaced = apart > 1.5;
+    const auto at = [&](const Samples& b, double q) {
+        const int j = (int) q; const double f = q - j; const auto x = [&](int k) { return (double) b[(size_t) ((j + k) & mask)]; };
+        if (f == 0) return x(0);
+        const double p = x(-1), a = x(0), c = x(1), d = x(2); return a + f * ((c - p) / 2 + f * (p - 2.5 * a + 2 * c - d / 2 + f * ((d - p) / 2 + 1.5 * (a - c))));
+    };
     for (int i = 0; i < n; i++) {
         B1[i & mask] = L[i]; B2[i & mask] = R[i];
         if (i % refresh == 0) for (int k = 0; k < T; k++) {
@@ -46,8 +54,14 @@ void chorus(float* L, float* R, int n, ChorusKind kind, Rate rate) {
         }
         double l = 0, r = 0;
         for (int k = 0; k < T; k++) {
-            const double q = i - dl[k] + 65536; const int j = (int) q; const double f = q - j;
-            const double u = B1[j & mask] * (1 - f) + B1[(j + 1) & mask] * f, v = B2[j & mask] * (1 - f) + B2[(j + 1) & mask] * f;
+            double u, v;
+            if (spaced) {
+                const double steps = std::ceil(dl[k] / apart), f = steps - dl[k] / apart, early = i - steps * apart + m * 16.0, late = early + apart;
+                u = at(B1, early) * (1 - f) + at(B1, late) * f; v = at(B2, early) * (1 - f) + at(B2, late) * f;
+            } else {
+                const double q = i - dl[k] + 65536; const int j = (int) q; const double f = q - j;
+                u = B1[(size_t) (j & mask)] * (1 - f) + B1[(size_t) ((j + 1) & mask)] * f; v = B2[(size_t) (j & mask)] * (1 - f) + B2[(size_t) ((j + 1) & mask)] * f;
+            }
             const double a = T == 2 ? k : k / 2.0;
             l += u * (1 - a * .85); r += v * (.15 + a * .85);
         }

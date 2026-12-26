@@ -10,7 +10,10 @@ namespace wb {
 //   balanced: mirror images, so left and right are equal. Odd numbers of copies are the same in both.
 enum class Placement { original, balanced };
 
-struct NoteEvent { int start, length; double pitch, strength; };          // samples, samples, note number, 0.1 to 1.15
+struct NoteEvent {
+    int start, length; double pitch, strength;          // samples, samples, note number, 0.1 to 1.15
+    int lengthAt48k = 0, roomAt48k = 0;                 // used at other rates, to keep random numbers in step
+};
 struct Canvas { float* left; float* right; int length; };                  // right is null for one-channel sounds
 
 class NoteGenerator {
