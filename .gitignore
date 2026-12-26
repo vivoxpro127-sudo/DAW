@@ -1,0 +1,8 @@
+# Build output
+/build*/
+/dist/
+# The owner's song, recordings and original workbench. This repository is public, so they stay out.
+/reference/
+*.wav
+*.flac
+*.mid

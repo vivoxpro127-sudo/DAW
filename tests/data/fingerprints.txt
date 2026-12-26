@@ -1,0 +1,47 @@
+part drums-pop drums 29afd49f 2ab13a66
+part drums-80s drums c9a2b630 2b3adbfd
+part drums-house drums f9444174 cf000cb8
+part drums-punchy drums a32fad4d f34d1de4
+part drums-soft drums dfeb9cbb d2f5921e
+part bass-round bass 04e3257d -
+part bass-rubber bass 5f893c80 -
+part bass-gritty bass f1e54b49 -
+part bass-deep bass 6657a505 -
+part bass-picked bass c5370798 -
+part syn-warm line 0d48cf17 2c5bcc93
+part syn-warm chords 0d48cf17 5f8bba01
+part syn-bright line 5fadcb28 f08d37ba
+part syn-bright chords 2d213b86 77f34289
+part syn-pluck line 92b4db70 dd21398c
+part syn-pluck chords f58e6211 ac8a5a17
+part syn-soft line 5de397c2 698dcc6a
+part syn-soft chords ba49d6a9 c949912b
+part syn-hollow line df20a9ed 1b90a101
+part syn-hollow chords ca64ed4f 358b1d1b
+part syn-brass line ad96e787 652c6f5a
+part syn-brass chords 116c6f03 da1aa557
+part key-electric line ce25f7b4 5d204edc
+part key-electric chords c39a6727 e72a131c
+part key-bell line d7338365 0d149996
+part key-bell chords 0f5b1848 ec2d24db
+part key-organ line 49d3d6f6 ea03f9b7
+part key-organ chords 284dc766 a4e80bd4
+part str-machine line 0d48cf17 a8b8dd4e
+part str-machine chords 0d48cf17 725fa998
+part str-smooth line 5372e0e2 15b3e06a
+part str-smooth chords a73974d0 8329b3f9
+part gtr-newwave line e9ae8291 bf21972a
+part gtr-newwave chords 2af53640 3b33a574
+part gtr-clean line 3f8ad7eb 6a388b84
+part gtr-clean chords 1d33d4eb e6810756
+part gtr-muted line 90a65d82 4dbdd355
+part gtr-muted chords 33aa4336 7ea29b12
+part gtr-crunch line 12909bf3 be7672df
+part gtr-crunch chords 4e4684c8 e4312d13
+part voice-guide line d6955ef4 5ef63a73
+part voice-guide chords 9b68aa93 2932f644
+pump 10a5ec17
+room 92578951 d9d8ac5f
+final b54047f0 62557eba
+wav 91de4157
+loudness -22.99999999984843
