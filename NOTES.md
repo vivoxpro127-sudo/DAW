@@ -13,7 +13,7 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 - **Next, when the owner sends things:** compare the full mix with the song saved from the web page, by subtraction; point the supplied song at the owner's WAVs; act on what the owner heard on a real sound card.
 - **Then stage 3 (stems)**, as described in the brief and `docs/stage-1/3-design-and-risks.md`.
   - **Highlighter is only an example** (owner, 26 December 2026). Dropping in a ZIP of any song, in any style, must fill the program with the same kinds of content. Today a ZIP works only if it holds a song file or a MIDI file; other WAVs in it are ignored. The program also assumes four beats in a bar and one speed for display. Stage 3 must lift both limits.
-  - Proposed, waiting for the owner's answer: real stems first; measure each stem's quality (leaks, and stems added together against the original mix); no splitter inside the program in stage 3, only the slot for one. The best ready-made splitters work at 44,100 only, which clashes with the rate rule for 48,000 songs.
+  - The owner makes their own high-quality stems, so the program opens them exactly as they are and needs no splitter. Splitting inside the program is an optional extra at most: the best ready-made splitters work at 44,100 only, which clashes with the rate rule for 48,000 songs. Proposed, waiting for the owner's answer: check each stem for leaks, and all stems added together against the original mix.
 
 ## Rules that must never be broken
 
