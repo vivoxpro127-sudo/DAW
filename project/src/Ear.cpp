@@ -198,6 +198,27 @@ Lag lagOf(const EarStem& s, const PartAudio& original, const Heard& h, const std
     for (int i = 0; i < n; i++) { const auto k = (size_t) i; const float re = a[k] * c[k] + b[k] * d[k], im = b[k] * c[k] - a[k] * d[k]; a[k] = re; b[k] = im; } g.backward(a.data(), b.data()); const int at = (int) (std::max_element(a.begin(), a.end()) - a.begin()); const Lag m = look((int64_t) ((at > n / 2 ? at - n : at) * rate / kFrames)); return m.sure > l.sure * 1.3 ? m : l;
 }
 
+// Does this stem fit the original better where the shifts put it than at "before"? The other stems are taken away first.
+bool closer(const std::vector<EarStem>& st, size_t i, const std::vector<int64_t>& shift, int64_t before, const PartAudio& original, const Heard& h, double rate) {
+    const int n = 1 << 14; std::vector<float> a((size_t) n), b(a), x(a), y(a); std::vector<double> l((size_t) n), r(l); double fits = 0, did = 0, all = 0; std::vector<std::pair<float, int>> loud; const int gap = (int) (n / rate * kFrames) + 1; for (int k = 0; k + gap < (int) h.level.size(); k += gap) loud.push_back({ h.level[(size_t) (k + gap / 3)], k }); std::sort(loud.rbegin(), loud.rend()); if (loud.size() > 12) loud.resize(12);
+    for (auto& [e, k] : loud) {
+        const auto from = (int64_t) (k * rate / kFrames); Reader mix { original, 0, {} }; mix.read(from, n, a.data(), b.data()); std::copy(a.begin(), a.end(), l.begin()); std::copy(b.begin(), b.end(), r.begin());
+        for (size_t j = 0; j < st.size(); j++) if (j != i && st[j].counts && st[j].audio) { Reader o { *st[j].audio, shift[j], {} }; o.read(from, n, x.data(), y.data()); for (size_t t = 0; t < (size_t) n; t++) { l[t] -= x[t]; r[t] -= y[t]; } }
+        for (const bool now : { true, false }) { Reader s { *st[i].audio, now ? shift[i] : before, {} }; s.read(from, n, x.data(), y.data()); double p = 0; for (size_t t = 0; t < (size_t) n; t++) { p += l[t] * x[t] + r[t] * y[t]; if (now) all += (double) x[t] * x[t] + (double) y[t] * y[t]; } (now ? fits : did) += p; }
+    }
+    return fits > did + all * 2e-5;
+}
+// How alike a stem's quiet moments and everything else at that moment are, from -1 to 1. Sound of its own gives about 0.
+double overheard(const std::vector<EarStem>& st, size_t i, const std::vector<int64_t>& shift, const std::vector<int>& quiet, double rate) {
+    const int n = (int) (rate * .12); std::vector<float> a((size_t) n), b(a), x(a), y(a), l(a), r(a); double sum = 0; int count = 0; const size_t by = std::max<size_t>(1, quiet.size() / 60);
+    for (size_t k = by / 2; k < quiet.size(); k += by) {
+        const auto from = (int64_t) (quiet[k] * rate / kFrames); Reader s { *st[i].audio, shift[i], {} }; s.read(from, n, a.data(), b.data()); std::fill(l.begin(), l.end(), 0.f); std::fill(r.begin(), r.end(), 0.f);
+        for (size_t j = 0; j < st.size(); j++) if (j != i && st[j].counts && st[j].audio) { Reader o { *st[j].audio, shift[j], {} }; o.read(from, n, x.data(), y.data()); for (size_t t = 0; t < (size_t) n; t++) { l[t] += x[t]; r[t] += y[t]; } }
+        double p = 0, q = 0, o = 0; for (size_t t = 0; t < (size_t) n; t++) { p += a[t] * l[t] + b[t] * r[t]; q += a[t] * a[t] + b[t] * b[t]; o += l[t] * l[t] + r[t] * r[t]; } if (q > 0 && o > 0) { sum += p / std::sqrt(q * o); count++; }
+    }
+    return count ? sum / count : 0;
+}
+
 } // namespace
 
 Findings listen(const EarTask& task, BuildControl* control) {
@@ -222,7 +243,11 @@ Findings listen(const EarTask& task, BuildControl* control) {
     std::vector<Findings::Place> places(st.size()); std::vector<int64_t> shift; for (auto& s : st) shift.push_back(s.shift);
     if (task.original) {
         out.compared = true; together(st.size(), [&](size_t i) { if (st[i].audio && heard[i].loud > top * 1e-6) { const Lag l = lagOf(st[i], *task.original, heard[i], original.rise, rate, control); places[i] = { st[i].part, l.late, l.sure > 12 ? std::min(1., l.sure / 40) : 0 }; } });
-        for (size_t i = 0; i < st.size(); i++) { if (!places[i].part) continue; if (places[i].sure <= 0) out.unclear++; else if (places[i].late) { shift[i] -= places[i].late; out.places.push_back(places[i]); } }
+        for (size_t i = 0; i < st.size(); i++) { if (!places[i].part) continue; if (places[i].sure <= 0) out.unclear++; else shift[i] -= places[i].late; }
+        // Only what really brings a stem closer to the original counts. This settles doubts of a sample or two.
+        std::vector<size_t> doubt; for (size_t i = 0; i < st.size(); i++) if (places[i].part && places[i].late && places[i].sure > 0) doubt.push_back(i); std::stable_sort(doubt.begin(), doubt.end(), [&](size_t p, size_t q) { return std::abs(places[p].late) < std::abs(places[q].late); });
+        for (size_t i : doubt) { stopIf(control); if (closer(st, i, shift, st[i].shift, *task.original, heard[i], rate)) out.places.push_back(places[i]); else shift[i] = st[i].shift; }
+        std::stable_sort(out.places.begin(), out.places.end(), [&](auto& p, auto& q) { const auto at = [&](int part) { for (size_t i = 0; i < st.size(); i++) if (st[i].part == part) return i; return st.size(); }; return at(p.part) < at(q.part); });
         // what the stems leave out
         const int block = 1 << 14; const auto blocks = (int64_t) std::ceil(task.seconds * rate / block); std::vector<double> eo((size_t) blocks), er((size_t) blocks), os((size_t) blocks), ss((size_t) blocks); std::vector<Reader> in; for (size_t i = 0; i < st.size(); i++) if (st[i].counts && st[i].audio) in.push_back({ *st[i].audio, shift[i], {} }); Reader mix { *task.original, 0, {} }; std::vector<float> a((size_t) block), b((size_t) block), c((size_t) block), d((size_t) block), x((size_t) block), y((size_t) block);
         for (int64_t k = 0; k < blocks; k++) { if (k % 16 == 0) stopIf(control); mix.read(k * block, block, a.data(), b.data()); std::fill(c.begin(), c.end(), 0.f); std::fill(d.begin(), d.end(), 0.f); for (auto& r : in) { r.read(k * block, block, x.data(), y.data()); for (size_t i = 0; i < (size_t) block; i++) { c[i] += x[i]; d[i] += y[i]; } } for (size_t i = 0; i < (size_t) block; i++) { const float p = a[i] - c[i], q = b[i] - d[i]; eo[(size_t) k] += a[i] * a[i] + b[i] * b[i]; er[(size_t) k] += p * p + q * q; os[(size_t) k] += a[i] * c[i] + b[i] * d[i]; ss[(size_t) k] += c[i] * c[i] + d[i] * d[i]; } }
@@ -232,7 +257,7 @@ Findings listen(const EarTask& task, BuildControl* control) {
     if (control) control->percent = 95;
 
     // faint sound of the other parts where a stem should be quiet
-    for (size_t i = 0; i < st.size(); i++) if (st[i].counts && heard[i].loud > top * 1e-6) { const auto& h = heard[i]; std::vector<float> quiet, u, v; for (size_t t = 0; t < h.level.size(); t++) { const float rest = w.level[t] - h.level[t]; if (h.level[t] < h.loud * 3e-3 && h.level[t] > h.loud * 1e-8 && rest > top * .02) { quiet.push_back(h.level[t]); u.push_back(std::log(h.level[t])); v.push_back(std::log(rest)); } } if (quiet.size() < 400) continue; double mu = 0, mv = 0, a = 0, b = 0, c = 0; for (size_t t = 0; t < u.size(); t++) { mu += u[t]; mv += v[t]; } mu /= (double) u.size(); mv /= (double) u.size(); for (size_t t = 0; t < u.size(); t++) { a += (u[t] - mu) * (v[t] - mv); b += (u[t] - mu) * (u[t] - mu); c += (v[t] - mv) * (v[t] - mv); } if (a / std::sqrt(b * c + 1e-12) > .35) out.leaks.push_back({ st[i].part, 10 * std::log10(share(quiet, .5) / h.loud) }); }
+    for (size_t i = 0; i < st.size(); i++) if (st[i].counts && heard[i].loud > top * 1e-6) { const auto& h = heard[i]; std::vector<float> quiet, u, v; std::vector<int> where; for (size_t t = 0; t < h.level.size(); t++) { const float rest = w.level[t] - h.level[t]; if (h.level[t] < h.loud * 3e-3 && h.level[t] > h.loud * 1e-8 && rest > top * .02) { quiet.push_back(h.level[t]); where.push_back((int) t); u.push_back(std::log(h.level[t])); v.push_back(std::log(rest)); } } if (quiet.size() < 400) continue; double mu = 0, mv = 0, a = 0, b = 0, c = 0; for (size_t t = 0; t < u.size(); t++) { mu += u[t]; mv += v[t]; } mu /= (double) u.size(); mv /= (double) u.size(); for (size_t t = 0; t < u.size(); t++) { a += (u[t] - mu) * (v[t] - mv); b += (u[t] - mu) * (u[t] - mu); c += (v[t] - mv) * (v[t] - mv); } if (a / std::sqrt(b * c + 1e-12) > .35 && overheard(st, i, shift, where, rate) > .2) out.leaks.push_back({ st[i].part, 10 * std::log10(share(quiet, .5) / h.loud) }); }
     for (size_t i = 0; i < st.size(); i++) for (size_t k = i + 1; k < st.size(); k++) if (st[i].counts && st[k].counts && st[i].role == st[k].role && heard[i].loud > top * 1e-6 && heard[k].loud > top * 1e-6) {
         const size_t t = (size_t) (std::max_element(heard[i].level.begin(), heard[i].level.end()) - heard[i].level.begin()); const int n = (int) (rate * 2); std::vector<float> a((size_t) n), b((size_t) n), c((size_t) n), d((size_t) n); Reader x { *st[i].audio, shift[i], {} }, y { *st[k].audio, shift[k], {} }; double p = 0, q = 0, r = 0; for (int go : { 0, -8, 8, 20 }) { const auto from = (int64_t) (((double) t / kFrames + go - 1) * rate); x.read(from, n, a.data(), b.data()); y.read(from, n, c.data(), d.data()); for (size_t j = 0; j < (size_t) n; j++) { p += a[j] * c[j] + b[j] * d[j]; q += a[j] * a[j] + b[j] * b[j]; r += c[j] * c[j] + d[j] * d[j]; } } if (p > .85 * std::sqrt(q * r)) out.twins.push_back({ st[i].part, st[k].part }); }
     if (control) control->percent = 100; return out;

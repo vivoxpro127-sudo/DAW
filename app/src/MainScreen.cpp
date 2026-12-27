@@ -35,7 +35,7 @@ void Header::refresh() {
 }
 void Header::moved() {
     if (!session.hasSong()) { where.set({}); return; } const Song& s = session.song(); const double p = session.desk().position(); const auto all = s.shownSections(); const int k = s.sectionAt(p);
-    where.set(clockText(p) + " of " + clockText(s.seconds) + (k < (int) all.size() ? text(" \xc2\xb7 ") + text(all[(size_t) k].name) : juce::String()) + ", bar " + juce::String(std::max(1, s.timing.barAt(p) + 1)));
+    where.set(clockText(p) + " of " + clockText(s.seconds) + (k < (int) all.size() && !s.sections.empty() ? text(" \xc2\xb7 ") + text(all[(size_t) k].name) : juce::String()) + ", bar " + juce::String(std::max(1, s.timing.barAt(p) + 1)));
     if (k != lit) { lit = k; for (size_t i = 0; i < sections.size(); i++) sections[i]->setToggleState((int) i == k, juce::dontSendNotification); if (k >= 0 && k < (int) sections.size() && strip.getWidth() > stripView.getWidth()) { const auto b = sections[(size_t) k]->getBounds(); if (b.getX() < stripView.getViewPositionX() || b.getRight() > stripView.getViewPositionX() + stripView.getWidth()) stripView.setViewPosition(b.getX() - 10, 0); } }
 }
 
@@ -53,8 +53,8 @@ void Header::resized() {
 }
 void Header::placeSections() {
     const int n = (int) sections.size(), h = stripView.getHeight(); if (!n) { strip.setSize(0, h); return; } const Song& s = session.song(); const bool scroll = getWidth() < 800; int x = 0;
-    if (scroll) { for (auto& b : sections) { const int w = b->naturalWidth(12); b->setBounds(x, 0, w, h); x += w + 3; } strip.setSize(x - 3, h); return; }
-    const double room = stripView.getWidth() - 3. * (n - 1); double at = 0; for (int i = 0; i < n; i++) { const double w = room * (s.sectionEnd(i) - s.sectionStart(i)) / std::max(.001, s.seconds); sections[(size_t) i]->setBounds(juce::roundToInt(at), 0, std::max(4, juce::roundToInt(at + w) - juce::roundToInt(at)), h); at += w + 3; } strip.setSize(stripView.getWidth(), h);
+    if (scroll) { for (size_t i = 0; i < sections.size(); i++) sections[i]->setButtonText(text(shown[i].name)); for (auto& b : sections) { const int w = b->naturalWidth(12); b->setBounds(x, 0, w, h); x += w + 3; } strip.setSize(x - 3, h); return; }
+    const double room = stripView.getWidth() - 3. * (n - 1); double at = 0; for (int i = 0; i < n; i++) { const double w = room * (s.sectionEnd(i) - s.sectionStart(i)) / std::max(.001, s.seconds); auto& b = *sections[(size_t) i]; b.setBounds(juce::roundToInt(at), 0, std::max(4, juce::roundToInt(at + w) - juce::roundToInt(at)), h); b.setButtonText(nameThatFits(text(shown[(size_t) i].name), b.textSize, b.getWidth())); at += w + 3; } strip.setSize(stripView.getWidth(), h);
 }
 
 // ---------------------------------------------------------------- the ruler and what belongs to it

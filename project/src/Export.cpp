@@ -49,7 +49,8 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
     const auto path = [&](const std::string& s) { return c.zip ? name + "/" + s : s; };
     const auto wav = [&](const std::string& n, const Rendered& r) {
         const auto frames = (int64_t) r.left.size(); out.begin(path(n), WavWriter::fileSize(c.depth, frames));
-        WavWriter w([&](const uint8_t* d, size_t size) { out.write(d, size); }, rate.perSecond, c.depth, frames); w.write(r.left.data(), r.right.data(), (int) frames); w.close(); out.end();
+        WavWriter w([&](const uint8_t* d, size_t size) { out.write(d, size); }, rate.perSecond, c.depth, frames); if (WavWriter::fits(c.depth, r.left.data(), r.left.size()) && WavWriter::fits(c.depth, r.right.data(), r.right.size())) w.saveExactly();
+        for (int64_t at = 0; at < frames; at += 65536) { check(); w.write(r.left.data() + at, r.right.data() + at, (int) std::min<int64_t>(65536, frames - at)); } w.close(); out.end();
     };
     try {
         if (c.mix && !parts.empty()) {

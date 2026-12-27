@@ -30,6 +30,12 @@ void TimeArea::placeLine(juce::Component& l, int top) { const double x = session
 
 // ---------------------------------------------------------------- the ruler
 
+// "Verse 2" becomes "V2" where there is no room for it, and nothing at all in the narrowest places. The hint always has the whole name.
+juce::String nameThatFits(const juce::String& name, float size, int width) {
+    const auto font = lettering(size, Weight::strong); if (widthOf(font, name) + 8 <= width) return name; juce::String number = name.fromLastOccurrenceOf(" ", false, false); if (number.isEmpty() || !number.containsOnly("0123456789")) number.clear();
+    const juce::String brief = name.startsWith("Bar ") && number.isNotEmpty() ? number : number.isNotEmpty() ? name.substring(0, 1).toUpperCase() + number : name.length() > 5 ? name.substring(0, 3) : name.substring(0, 1).toUpperCase(); return widthOf(font, brief) + 4 <= width ? brief : juce::String();
+}
+
 Ruler::Ruler(Session& s, TimeView& v) : TimeArea(s, v) { setTooltip("Bars and sections. Click to jump. Ctrl and the mouse wheel zoom in and out, Shift and the wheel move along."); setTitle("Bars and sections"); setMouseCursor(juce::MouseCursor::PointingHandCursor); bar.setAutoHide(false); bar.addListener(this); addChildComponent(bar); addAndMakeVisible(line); }
 void Ruler::scrollBarMoved(juce::ScrollBar*, double from) { view.moveTo(from); }
 void Ruler::place() { if (!session.hasSong()) return; const bool zoomed = !view.isWhole(); bar.setVisible(zoomed); if (zoomed) { bar.setBounds(0, getHeight() - 11, getWidth(), 11); bar.setRangeLimits(0, session.song().seconds, juce::dontSendNotification); bar.setCurrentRange(view.from(), view.length(), juce::dontSendNotification); } placeLine(line); }
@@ -37,7 +43,7 @@ void Ruler::paint(juce::Graphics& g) {
     if (!session.hasSong()) return; const auto& c = Colours::now(); const Song& s = session.song(); const double w = getWidth(); const float top = 20, low = 38; g.reduceClipRegion(getLocalBounds());
     // sections as bands with their names
     const auto all = s.shownSections(); g.setFont(lettering(13, Weight::strong)); const int here = s.sectionAt(session.desk().position());
-    for (int i = 0; i < (int) all.size(); i++) { const double a = view.xOf(s.sectionStart(i), w), b = view.xOf(s.sectionEnd(i), w); if (b < 0 || a > w || b <= a) continue; const auto r = juce::Rectangle<float>((float) a, 0, (float) (b - a - 1.5), top - 2); g.setColour(i % 2 ? c.line : c.soft); if (i == here) g.setColour(kYellow); g.fillRoundedRectangle(r, 4); g.setColour(i == here ? kInk : c.ink); if (r.getRight() - std::max(0.f, r.getX()) > 16) g.drawText(text(all[(size_t) i].name), r.withLeft(std::max(0.f, r.getX())).reduced(5, 0), juce::Justification::centredLeft, true); }
+    for (int i = 0; i < (int) all.size(); i++) { const double a = view.xOf(s.sectionStart(i), w), b = view.xOf(s.sectionEnd(i), w); if (b < 0 || a > w || b <= a) continue; const auto r = juce::Rectangle<float>((float) a, 0, (float) (b - a - 1.5), top - 2); g.setColour(i % 2 ? c.line : c.soft); if (i == here) g.setColour(kYellow); g.fillRoundedRectangle(r, 4); g.setColour(i == here ? kInk : c.ink); const auto seen = r.withLeft(std::max(0.f, r.getX())).reduced(4, 0); g.drawText(nameThatFits(text(all[(size_t) i].name), 13, (int) seen.getWidth() + 6), seen, juce::Justification::centredLeft, false); }
     // bar numbers, as many as fit
     const auto& t = s.timing; const double barWidth = s.bar() / view.length() * w; int each = 1; while (barWidth * each < 34) each *= each == 1 ? 2 : 2; const int first = std::max(0, t.barAt(view.from()) / each * each), last = t.barAt(view.to()); g.setFont(lettering(12));
     for (int b = first; b <= last; b += each) { const double x = view.xOf(t.secondsOfBar(b), w); g.setColour(c.dim); g.fillRect((float) x, top, 1.f, low - top); g.drawText(juce::String(b + 1), juce::Rectangle<float>((float) x + 4, top + 1, 40, low - top - 2), juce::Justification::centredLeft, false);

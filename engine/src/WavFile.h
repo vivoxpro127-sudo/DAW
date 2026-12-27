@@ -33,12 +33,15 @@ public:
     ~WavWriter();
     void write(const float* left, const float* right, int n);
     void close();                                  // throws WavError if the disk refused anything
+    // Sound that already consists of whole numbers of this size, such as an untouched stem, needs no rounding and so no noise.
+    // Said before writing, it is saved exactly as it is.
+    static bool fits(Depth, const float*, size_t n); void saveExactly() { exact = true; }
     static uint64_t fileSize(Depth, int64_t frames, int channels = 2);
 private:
     void header(double rate, int64_t frames);
     struct File; std::unique_ptr<File> file;
     std::function<void(const uint8_t*, size_t)> out;
-    Depth depth; int channels; Random noise { 99 };
+    Depth depth; int channels; bool exact = false; Random noise { 99 };
     std::vector<uint8_t> buffer;
 };
 

@@ -65,6 +65,20 @@ TEST("Stems: untouched, they add up to the original exactly, at several rates") 
     }
 }
 
+TEST("Stems: an untouched 24-bit stem is saved again bit for bit, and a changed one is rounded with care") {
+    Stems t; makeStems(t, 2, 1.5, 48000); Random q(4); Samples l(72000), r(72000); for (auto* v : { &l, &r }) for (auto& x : *v) x = (float) std::floor((q.next() - .5) * 8000000) / 8388608.f; l[5] = -1; r[6] = 8388607.f / 8388608.f;
+    { WavWriter w(t.f.p / "Originals" / "stem1.wav", 48000, Depth::bits24, 72000); CHECK(WavWriter::fits(Depth::bits24, l.data(), l.size())); w.saveExactly(); w.write(l.data(), r.data(), 72000); w.close(); } const auto first = readWav(t.f.p / "Originals" / "stem1.wav"); CHECK(first.info.bits == 24 && first.channels[0] == l && first.channels[1] == r);
+    Studio studio(2); SaveChoices c; c.finish = false; c.notes = c.song = false; c.zip = false; c.depth = Depth::bits24; c.parts = true; auto one = readWav(saveFiles(t.s, t.f.p, studio, c, t.f.p).where / "Parts" / "Stem 1.wav"); CHECK(one.channels[0] == l && one.channels[1] == r);
+    CHECK(!WavWriter::fits(Depth::bits16, l.data(), l.size())); t.s.parts[0].volume = -1; one = readWav(saveFiles(t.s, t.f.p, studio, c, t.f.p).where / "Parts" / "Stem 1.wav"); const float g = (float) std::pow(10, -.05); float worst = 0; for (size_t i = 0; i < l.size(); i++) worst = std::max(worst, std::abs(one.channels[0][i] - l[i] * g)); CHECK(worst > 0 && worst < 3.f / 8388608);
+    const float beyond[] = { 0, 1 }; CHECK(!WavWriter::fits(Depth::bits24, beyond, 2) && WavWriter::fits(Depth::bits32, beyond, 2));
+}
+
+TEST("Echo: resting in silence changes nothing") {
+    Random q(8); Samples a(9000), b(9000); for (size_t i = 700; i < a.size(); i++) { a[i] = (float) (q.next() - .5) * std::exp(-(float) i / 2000); b[i] = (float) (q.next() - .5) * std::exp(-(float) i / 2000); }
+    const auto go = [&](float tiny) { auto e = makeEcho(Rate { 48000 }, a, b); Samples l(200000, 0.f), r(l); for (int at : { 1000, 1001, 40000, 41333, 120007 }) { l[(size_t) at] = .5f; r[(size_t) at + 90] = -.25f; } if (tiny != 0) for (size_t i = 0; i < l.size(); i++) l[i] += tiny; const Moment m { nullptr }; Random size(2); for (int at = 0; at < 200000;) { const int n = std::min(200000 - at, 1 + (int) (size.next() * 128)); e->process(l.data() + at, r.data() + at, n, m); at += n; } l.insert(l.end(), r.begin(), r.end()); return l; };
+    const auto rested = go(0), awake = go(1e-30f); float worst = 0, top = 0; for (size_t i = 0; i < rested.size(); i++) { worst = std::max(worst, std::abs(rested[i] - awake[i])); top = std::max(top, std::abs(rested[i])); } CHECK(top > .1f && worst < 1e-7f);         // the second never rests, because something far below hearing goes in
+}
+
 TEST("Stems: what is missing, nudging, versions in some sections, left to right") {
     Stems t; makeStems(t, 4, 6, 48000); Studio studio(2); Desk d(studio); t.s.sections = { { 0, "A" }, { 1, "B" }, { 2, "C" } }; Song s = t.s; s.parts[1].tone = .5; s.parts[1].volume = -9; s.parts[2].muted = true; s.parts[2].position = -1; s.volume = -3; d.open(s, t.f.p); settle(d); Player p { d, {}, {} };
     d.setMissing(true); settle(d); d.play(); p.run(2); CHECK(level(p.l, 48000, 96000) < -120);                                       // nothing is missing, whatever the mix sounds like

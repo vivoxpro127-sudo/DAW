@@ -5,6 +5,7 @@
 
 juce::Colour partColour(const wb::Part&);
 juce::String clockText(double seconds, bool exact = false);
+juce::String nameThatFits(const juce::String& name, float textSize, int width);
 
 // Every part's picture shows the same stretch. Zooming and scrolling change it for all of them.
 class TimeView {

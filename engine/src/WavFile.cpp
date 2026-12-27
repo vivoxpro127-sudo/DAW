@@ -143,14 +143,18 @@ void WavWriter::header(double rate, int64_t frames) {
     out(h.data(), h.size());
 }
 
+bool WavWriter::fits(Depth d, const float* x, size_t n) {
+    if (d == Depth::bits32) return true; const float unit = d == Depth::bits24 ? 8388608.f : 32768.f;
+    for (size_t i = 0; i < n; i++) { const float v = x[i] * unit; if (!(v >= -unit && v <= unit - 1) || v != std::floor(v)) return false; } return true;
+}
+
 void WavWriter::write(const float* L, const float* R, int n) {
-    buffer.clear();
+    const int bytes = depth == Depth::bits16 ? 2 : depth == Depth::bits24 ? 3 : 4; buffer.resize((size_t) n * (size_t) (bytes * (channels > 1 ? 2 : 1))); uint8_t* to = buffer.data(); const double top = depth == Depth::bits24 ? 8388607 : 32767;
     const auto one = [&](float x) {
-        if (depth == Depth::bits32) { uint32_t v; std::memcpy(&v, &x, 4); put4(buffer, v); return; }
-        const double top = depth == Depth::bits24 ? 8388607 : 32767;
-        double v = x * top; v = v + noise.next(); v = v - noise.next();
-        const int32_t q = (int32_t) clampTo(roundHalfUp(v), -top - 1, top);
-        buffer.push_back((uint8_t) q); buffer.push_back((uint8_t) (q >> 8)); if (depth == Depth::bits24) buffer.push_back((uint8_t) (q >> 16));
+        if (depth == Depth::bits32) { uint32_t v; std::memcpy(&v, &x, 4); for (int i = 0; i < 4; i++) *to++ = (uint8_t) (v >> 8 * i); return; }
+        int32_t q; if (exact) q = (int32_t) (x * (depth == Depth::bits24 ? 8388608.f : 32768.f));
+        else { double v = x * top; v = v + noise.next(); v = v - noise.next(); q = (int32_t) clampTo(roundHalfUp(v), -top - 1, top); }
+        *to++ = (uint8_t) q; *to++ = (uint8_t) (q >> 8); if (bytes == 3) *to++ = (uint8_t) (q >> 16);
     };
     for (int i = 0; i < n; i++) { one(L[i]); if (channels > 1) one(R[i]); }
     out(buffer.data(), buffer.size());

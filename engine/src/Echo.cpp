@@ -36,9 +36,13 @@ public:
     const char* name() const override { return "Room echo"; }
     const std::vector<ControlInfo>& controls() const override { static const std::vector<ControlInfo> none; return none; }
     int64_t tail() const override { return length; }
-    void reset() override { for (auto* v : { &xlr, &xli, &xrr, &xri, &inL, &inR, &outL, &outR, &slr, &sli, &srr, &sri }) std::fill(v->begin(), v->end(), 0.f); fill = 0; done = 1; newest = 0; }
+    void reset() override { for (auto* v : { &xlr, &xli, &xrr, &xri, &inL, &inR, &outL, &outR, &slr, &sli, &srr, &sri }) std::fill(v->begin(), v->end(), 0.f); fill = 0; done = 1; newest = 0; silentFor = 0; resting = true; }
 
     void process(float* L, float* R, int n, const Moment&) override {
+        // With nothing coming in and the last echo over, everything here is exactly zero, so there is nothing to work out.
+        bool sound = false; for (int i = 0; i < n && !sound; i++) sound = L[i] != 0 || R[i] != 0;
+        if (sound) { if (resting) { resting = false; done = 1 + (int) ((int64_t) (pieces - 1) * fill / piece); } silentFor = 0; }
+        else { if (resting) { fill = (fill + n) % piece; return; } silentFor += n; }
         for (int i = 0; i < n;) {
             const int m = std::min(n - i, piece - fill);
             for (int k = 0; k < m; k++) { inL[(size_t) (piece + fill + k)] = L[i + k]; inR[(size_t) (piece + fill + k)] = R[i + k]; L[i + k] = outL[(size_t) (fill + k)]; R[i + k] = outR[(size_t) (fill + k)]; }
@@ -48,6 +52,7 @@ public:
             while (done < due) { add(done, newest - done + 1); done++; }
             if (fill == piece) turn();
         }
+        if (silentFor > (int64_t) (pieces + 3) * piece) resting = true;
     }
 
 private:
@@ -82,7 +87,7 @@ private:
     }
 
     const int64_t length;
-    int piece = 0, size = 0, bins = 0, pieces = 0, fill = 0, done = 1, newest = 0;
+    int piece = 0, size = 0, bins = 0, pieces = 0, fill = 0, done = 1, newest = 0; int64_t silentFor = 0; bool resting = true;
     std::unique_ptr<Fourier<float>> fourier;
     Samples hlr, hli, hrr, hri, xlr, xli, xrr, xri, re, im, inL, inR, outL, outR, slr, sli, srr, sri;
 };
