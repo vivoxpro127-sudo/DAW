@@ -37,11 +37,13 @@ Measured with made-up songs whose notes are known, laid out like the notebook's 
 |---|---|
 | Bass | 80 to 100 of 100 notes right |
 | Chords and melodies | 65 to 98 of 100. Slow, soft songs are the hardest |
-| Kick, snare, hats | 95 to 100 of 100 found |
+| Kick, snare, hats | 95 to 100 of 100 found. In the fast club song only 78 of 100 closed hats: quiet ones right after a loud drum get lost |
 | Crashes, toms, rides | A third may be missed |
 | Loudness of the new parts | Within 0.1 to 2 dB of their stems |
 | Tone of the new parts | On average 2 to 5 dB away from the stem in each range of tones |
 | Speed | Exact in every test |
+| Sections of a club song | All 12 true borders found, and 5 more that are not needed |
+| Memory | About 2 GB at most, for a song of 7:45 |
 | A song of 7:45 | About a minute and a half on the test machine (4 cores). Your laptop will need longer, probably a few minutes |
 
 ## Not finished, or not proven
