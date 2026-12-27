@@ -145,13 +145,18 @@ std::vector<Known> recognise(const std::vector<std::string>& paths, const std::s
 
 std::string titleFrom(const std::string& name) {
     std::string s; for (char c : name) s += c == '_' ? ' ' : c;
+    // Google Drive packs a folder as "Song-20261227T043651Z-1-001.zip": the moment and the numbers are not part of the name
+    for (size_t i = s.find('-'); i != std::string::npos; i = s.find('-', i + 1)) {
+        const auto digits = [&](size_t from, size_t n) { if (from + n > s.size()) return false; for (size_t k = from; k < from + n; k++) if (!std::isdigit((unsigned char) s[k])) return false; return true; };
+        if (i + 17 <= s.size() && digits(i + 1, 8) && s[i + 9] == 'T' && digits(i + 10, 6) && s[i + 16] == 'Z' && s.find_first_not_of("0123456789-", i + 17) == std::string::npos) { s.resize(i); if (lower(s) == "drive-download") s.clear(); break; }
+    }
     for (bool again = true; again;) {
         again = false; while (!s.empty() && (s.back() == ' ' || s.back() == '-' || s.back() == '.')) { s.pop_back(); }
         const std::string l = lower(s);
         for (const char* w : { "(stems)", "[stems]", " stems", "-stems", " stem", " wav", " flac", " (wav)", " (flac)", " wavs", " all", " multitrack", " multitracks", " tracks" }) { const std::string e = w; if (l.size() > e.size() && l.compare(l.size() - e.size(), e.size(), e) == 0) { s.resize(s.size() - e.size()); again = true; break; } }
         if (!again && s.size() > 4 && s.back() == ')') { const auto i = s.rfind(" ("); if (i != std::string::npos && i > 0 && s.find_first_not_of("0123456789", i + 2) == s.size() - 1 && s.size() - i < 6) { s.resize(i); again = true; } }        // "Song (1)": a second download
     }
-    const std::string l = lower(s); return l == "stems" || l == "originals" || l == "export" || l == "downloads" ? "" : s;
+    const std::string l = lower(s); return l == "stems" || l == "out" || l == "originals" || l == "export" || l == "downloads" ? "" : s;
 }
 
 std::string titleFrom(const std::vector<std::string>& paths) {

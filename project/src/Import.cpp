@@ -67,10 +67,14 @@ std::vector<Arrived> bringIn(const fs::path& folder, Song& s, std::vector<const 
         if (a.item->zipped) print = fingerprint(a.waiting);
         else { print = fingerprint(a.item->file); a.waiting = into / ("arriving " + std::to_string(++number) + ".new"); if (!fs::copy_file(a.item->file, a.waiting, fs::copy_options::overwrite_existing, x)) throw FileError(what + " could not be copied into the project. The disk may be full."); if (fingerprint(a.waiting) != print) throw FileError(what + ": the copy in the project did not match the file, so it was not used. Please check the disk."); }
         double loud = -70; try { loud = loudness(*readRecording(a.waiting, control)); } catch (const WavError& w) { a.trouble = what + " was left out: " + w.what(); return; }       // damaged inside
-        const std::string stem = cleanName(textFrom(pathFrom(nameOf(*a.item)).stem())), end = lower(textFrom(pathFrom(nameOf(*a.item)).extension())) == ".flac" ? ".flac" : ".wav"; std::string name;
-        { const std::lock_guard l(lock); for (int k = 1; ; k++) { name = (k == 1 ? stem : stem + " " + std::to_string(k)) + end; const fs::path to = into / pathFrom(name); if (fs::exists(to)) { if (fs::file_size(to, x) == fs::file_size(a.waiting, x) && fingerprint(to) == print) { fs::remove(a.waiting, x); break; } continue; } fs::rename(a.waiting, to, x); if (x) throw FileError(what + " could not be copied into the project."); break; } a.waiting.clear(); }
-        Source& q = a.source; q.kind = Source::Kind::recording; q.file = name; q.fingerprint = print; q.measured = loud > -69; q.loudness = q.measured ? roundHalfUp(loud * 10) / 10 : 0; q.ownLevel = true;
+        Source& q = a.source; q.kind = Source::Kind::recording; q.fingerprint = print; q.measured = loud > -69; q.loudness = q.measured ? roundHalfUp(loud * 10) / 10 : 0; q.ownLevel = true;
     }, control);
+    // names are given in the order of the files, not in the order the copies were finished
+    for (auto& a : all) if (a.trouble.empty()) {
+        std::error_code x; const std::string stem = cleanName(textFrom(pathFrom(nameOf(*a.item)).stem())), end = lower(textFrom(pathFrom(nameOf(*a.item)).extension())) == ".flac" ? ".flac" : ".wav"; std::string name;
+        for (int k = 1; ; k++) { name = (k == 1 ? stem : stem + " " + std::to_string(k)) + end; const fs::path to = into / pathFrom(name); if (fs::exists(to)) { if (fs::file_size(to, x) == fs::file_size(a.waiting, x) && fingerprint(to) == a.source.fingerprint) { fs::remove(a.waiting, x); break; } continue; } fs::rename(a.waiting, to, x); if (x) throw FileError(quoted(nameOf(*a.item)) + " could not be copied into the project."); break; }
+        a.waiting.clear(); a.source.file = name;
+    }
     for (auto& a : all) if (!a.trouble.empty()) messages.push_back(a.trouble);
     double bytes = 0; for (auto& a : all) if (a.trouble.empty()) { s.seconds = std::max(s.seconds, a.info.seconds()); bytes += (double) a.info.frames * a.info.channels * (a.info.bits > 24 ? 4 : a.info.bits > 16 ? 3 : 2); }
     if (const double have = memoryOfComputer(); have > 0 && bytes > have * .6) messages.push_back("These recordings need about " + std::to_string((int) std::ceil(bytes / 1e9)) + " GB of memory, and this computer has " + std::to_string((int) std::round(have / 1e9)) + ". The program may become slow. Closing other programs helps, and so do 24-bit files instead of 32-bit ones.");
@@ -176,6 +180,24 @@ std::string Delivery::describe() const {
     return listOf(v);
 }
 
+namespace {
+// "stems" says nothing. The folder around it often holds the song's name, inside a ZIP or on the disk
+std::string titleInside(const Delivery& d) {
+    std::string shared; bool first = true;
+    for (auto& i : d.items) if (i.known.what != What::ignored && i.known.what != What::unknown && i.known.what != What::analysis) { const auto at = i.path.rfind('/'); const std::string f = at == std::string::npos ? "" : i.path.substr(0, at + 1); if (first) { shared = f; first = false; } size_t n = 0; while (n < f.size() && n < shared.size() && f[n] == shared[n]) n++; while (n > 0 && shared[n - 1] != '/') n--; shared.resize(n); }
+    while (!shared.empty()) { shared.pop_back(); const auto at = shared.rfind('/'); if (const std::string t = titleFrom(shared.substr(at == std::string::npos ? 0 : at + 1)); !t.empty()) return t; shared.resize(at == std::string::npos ? 0 : at + 1); }
+    return {};
+}
+std::string titleAround(const std::vector<fs::path>& dropped) {
+    std::error_code e; if (dropped.empty() || lower(textFrom(dropped[0].extension())) == ".zip") return {}; fs::path p = fs::absolute(dropped[0], e).parent_path();
+    for (int up = 0; up < 2 && p.has_filename(); up++, p = p.parent_path()) {
+        const std::string name = textFrom(p.filename()), l = lower(name); static const std::set<std::string> common { "downloads", "desktop", "documents", "music", "onedrive", "google drive", "my drive", "audiojobs", "temp", "tmp", "users", "home", "public" };
+        if (common.count(l) || lower(textFrom(p.parent_path().filename())) == "users" || lower(textFrom(p.parent_path().filename())) == "home") return {}; if (const std::string t = titleFrom(name); !t.empty()) return t;
+    }
+    return {};
+}
+}
+
 Delivery lookAt(const std::vector<fs::path>& dropped) {
     Delivery d; std::error_code e; std::vector<std::string> titles; int zips = 0;
     const auto add = [&](const fs::path& file, const std::string& shown) {
@@ -193,7 +215,10 @@ Delivery lookAt(const std::vector<fs::path>& dropped) {
     int rank = 0; for (auto& i : d.items) if (i.known.what == What::project || i.known.what == What::songFile) { int r = 0; try { if (i.size < (64 << 20)) { const Json j = Json::parse(contents(i)); r = j["program"].text() == "Song Workbench" ? 2 : looksLikeOldSong(j) ? 1 : 0; } } catch (const std::exception&) { r = i.known.what == What::project || d.items.size() == 1 ? 1 : 0; } if (!r) { i.known.what = What::ignored; continue; } if (r > rank) { rank = r; d.whole = i.file; } }
     if (!d.whole.empty()) return d;
     if (d.items.size() == 1 && d.count(What::notes)) { d.whole = d.items[0].file; return d; }
-    for (auto& t : titles) if (!t.empty()) { d.title = t; break; } if (d.title.empty()) { std::vector<std::string> v; for (auto& i : d.items) if (i.known.what != What::ignored && i.known.what != What::unknown && i.known.what != What::analysis) v.push_back(i.path); d.title = titleFrom(v); }
+    for (auto& t : titles) if (!t.empty()) { d.title = t; break; }
+    if (d.title.empty()) d.title = titleInside(d);
+    if (d.title.empty()) { std::vector<std::string> v; for (auto& i : d.items) if (i.known.what != What::ignored && i.known.what != What::unknown && i.known.what != What::analysis) v.push_back(i.path); d.title = titleFrom(v); }
+    if (d.title.empty()) d.title = titleAround(dropped);
     if (!d.hasSound() && !d.count(What::notes)) throw FileError(d.count(What::lossy) ? "These files are MP3 or a similar kind that has lost quality, and this program never uses them. Please download or export the stems as WAV." : "Nothing in there can be used. Drop WAV or FLAC stems, note files (.mid), a song file, or a ZIP or folder that holds them.");
     return d;
 }

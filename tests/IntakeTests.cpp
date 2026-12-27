@@ -19,7 +19,7 @@ TEST("Dropped files: names from Suno, the notebook and other tools") {
     CHECK_SAME(reading({ "vocals.wav", "backing vocals.wav" }), "Vocals=voice, Backing vocals=backing"); CHECK_SAME(reading({ "Vocals.wav", "No Vocals.wav" }), "Vocals=voice, BAND"); CHECK_SAME(reading({ "Kick.wav", "Snare.wav", "HiHats.wav", "Bass Guitar.wav", "Lead Guitar.wav", "LeadSynth.wav" }), "Kick=drums, Snare=drums, Hi hats=drums, Bass guitar=bass, Lead guitar=guitar, Lead synth=lead");
     CHECK_SAME(reading({ "Song_01_Guitar.wav", "Song_02_Guitar.wav", "Song_03_Strange thing.wav" }), "Guitar=guitar, Guitar 2=guitar, Strange thing=other"); CHECK_SAME(reading({ "Drums.wav" }), "Drums=drums"); CHECK_SAME(reading({ "whatever.wav" }), "Whatever=other");
     CHECK_SAME(reading({ "\xd0\x9f\xd0\xb5\xd1\x81\xd0\xbd\xd1\x8f - vocals.wav", "\xd0\x9f\xd0\xb5\xd1\x81\xd0\xbd\xd1\x8f - bass.wav", "\xd0\x9f\xd0\xb5\xd1\x81\xd0\xbd\xd1\x8f.wav" }), "Vocals=voice, Bass=bass, MIX"); CHECK_SAME(reading({ "a/project.json", "a/Originals/Drums.wav", "a/Backups/2026-01-01 10.00.00.json" }), "PROJECT, Drums=drums, -"); CHECK(recognise({}).empty());
-    CHECK_SAME(titleFrom("Night Drive Stems (1)"), "Night Drive"); CHECK_SAME(titleFrom("Night_Drive_stems"), "Night Drive"); CHECK_SAME(titleFrom("My Song (Live) (stems)"), "My Song (Live)"); CHECK_SAME(titleFrom("stems"), "");
+    CHECK_SAME(titleFrom("Night Drive Stems (1)"), "Night Drive"); CHECK_SAME(titleFrom("Night_Drive_stems"), "Night Drive"); CHECK_SAME(titleFrom("My Song (Live) (stems)"), "My Song (Live)"); CHECK_SAME(titleFrom("stems"), ""); CHECK_SAME(titleFrom("stems-20261227T043651Z-1-001"), ""); CHECK_SAME(titleFrom("Night Drive (Live)-20261227T043651Z-1-001"), "Night Drive (Live)"); CHECK_SAME(titleFrom("drive-download-20261227T043651Z-1-002"), ""); CHECK_SAME(titleFrom("Route 66-20261227"), "Route 66-20261227");
     CHECK_SAME(titleFrom(std::vector<std::string> { "Night Drive (Vocals).wav", "Night Drive (Drums).wav", "Night Drive.wav" }), "Night Drive"); CHECK_SAME(titleFrom(std::vector<std::string> { "Bass.wav", "Bass 2.wav", "Drums.wav" }), ""); CHECK_SAME(titleFrom(std::vector<std::string> { "Song - drums.wav", "Song - drone.wav" }), "Song");
 }
 
@@ -63,6 +63,14 @@ TEST("Dropped songs: a ZIP from the notebook, with everything in it") {
     CHECK_NEAR(o.song.timing.bpm(), 120, 1e-9); CHECK(o.song.timing.beats() == 3); CHECK_NEAR(o.song.timing.start(), .8, 1e-5); CHECK(o.song.guessedSpeed && o.song.guessedKey && o.song.key == (Key { 6, true })); CHECK(o.song.toFind == (Song::findSections | Song::findNotes));
     CHECK(readWhole(o.folder / "Originals/drums.wav") == readWhole(in / "b.wav") && readWhole(o.folder / "Originals/drums 2.wav") == readWhole(in / "f.wav")); int count = 0; for (auto& f : fs::directory_iterator(o.folder / "Originals")) { count++; CHECK(f.path().extension() == ".wav"); } CHECK(count == 9);
     CHECK(lib.open(o.folder).song == o.song); CHECK(countsAsStemsAre(o.song) == 4);
+}
+
+TEST("Dropped songs: a name for the song, also when only \"stems\" is dropped") {
+    Room t; const fs::path stems = t.p / "Downloads/Paper Lanterns (Original Mix)/stems", bare = t.p / "Downloads/stems"; const std::string a = readWhole(makeWav(t.p / "a.wav", 48000, .5, .1, 200, 2)), b = readWhole(makeWav(t.p / "b.wav", 48000, .5, .1, 300, 2));
+    for (auto& f : { stems, bare }) { put(f / "vocals.wav", a); put(f / "drums.wav", b); }
+    CHECK_SAME(lookAt({ stems }).title, "Paper Lanterns (Original Mix)"); CHECK_SAME(lookAt({ stems / "vocals.wav", stems / "drums.wav" }).title, "Paper Lanterns (Original Mix)"); CHECK_SAME(lookAt({ stems.parent_path() }).title, "Paper Lanterns (Original Mix)"); CHECK_SAME(lookAt({ bare }).title, ""); CHECK_SAME(lookAt({ bare / "vocals.wav", bare / "drums.wav" }).title, "");
+    const auto zip = [&](const char* name, const std::string& in, const std::string& other) { ZipWriter z(t.p / name); z.add(in + "vocals.wav", a); z.add(other + "drums.wav", b); z.finish(); return lookAt({ t.p / name }).title; };
+    CHECK_SAME(zip("out-20261227T043651Z-1-001.zip", "out/Paper Lanterns/stems/", "out/Paper Lanterns/stems/"), "Paper Lanterns"); CHECK_SAME(zip("stems-20261227T043651Z-1-001.zip", "stems/", "stems/"), ""); CHECK_SAME(zip("stems.zip", "stems/", "stems finer/"), "");
 }
 
 TEST("Dropped songs: refusals, note files for each stem, adding to an open song") {
