@@ -10,7 +10,7 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 
 - **Stage 1 (study and plan): approved** ("Approve with suggestions": every suggested default is now a decision).
 - **Stage 2 (move it over): approved** (26 December 2026). Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that: the owner reports that it starts and plays on their computer (26 December 2026). It plays in sole-use mode through the BT-W6 dongle at 48,000, 40 ms delay. Not yet known: the results of the listening list. Results, known differences and what is unproven: `docs/stage-2/1-results.md`.
-- **Stage 3 (stems): built, version 0.3.0, waiting for the owner's approval** (27 December 2026). What it does, how well, and what is unproven: `docs/stage-3/1-results.md`.
+- **Stage 3 (stems): built, now version 0.3.1, waiting for the owner's approval** (27 December 2026). 0.3.1 answers the owner's first report on 0.3.0: "I already loaded in the original mix", but the program had taken it for a stem or left it out. What it does, how well, and what is unproven: `docs/stage-3/1-results.md`.
 - **Next, when the owner sends things:** act on both listening lists; try the first real ZIPs from Suno and from the corrected notebook (nobody has seen the exact names, rates and bit depths of Suno's files yet).
 - **Then stage 4 (effects), after approval.** Presets and templates were promised for it. Give the plan first.
 
@@ -123,6 +123,7 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - **Listening** works at the song's own rate with plain sums, no trained model and no lower-rate copy. Beats: a pulse from where sounds start, then the best path through it. Bars: chord changes, bass and drums. The answers are marked as guesses (`guessedSpeed`, `guessedKey`, `guessedSections`) until the owner corrects or confirms them. `toFind` says what is still to be listened for.
 - Measured on 36 artificial songs: 34 speeds, about 30 keys, 134 of 144 section borders right. Tune it on real songs, not on more artificial ones.
 - **Lining up**: a stem is compared with the original mix at its seven loudest places. A shift is only reported if it makes the stem fit the original better after the other stems are taken away; without that check, very regular sounds gave a false alarm of one sample.
+- **The original mix** is recognised by its name (`recognise`), by the title of the open song (`expect`), and in the end by its sound (`wholeAmong` in `Ear.cpp`): a stem that holds what all the others hold together is the finished song. The owner decides with one press; nothing changes by itself. If a mix had to be left out (other sample rate, MP3), the song remembers why (`originalLeftOut`), because messages at the top of the window pass.
 - **Leaks** are only reported if the quiet moments of a stem really hold the sound of the others, not merely sound at the same moments.
 - A stem that is saved untouched is written bit for bit, without the usual rounding noise (`WavWriter::fits`).
 - The echo does nothing while there is nothing to echo. For stems without Space that saves most of the work.

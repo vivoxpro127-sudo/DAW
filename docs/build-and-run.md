@@ -2,7 +2,7 @@
 
 ## Run the supplied program
 
-1. Right-click the supplied ZIP (`Song Workbench 0.3.0.zip`) and choose **Extract All**. Do not start it from inside the ZIP.
+1. Right-click the supplied ZIP (`Song Workbench 0.3.1.zip`) and choose **Extract All**. Do not start it from inside the ZIP.
 2. Open the folder and double-click **Song Workbench**.
 3. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**. It appears because the program has no paid signature.
 4. Press **Sound output** and choose your sound card. If your card has its own low-delay (ASIO) driver, choose that.

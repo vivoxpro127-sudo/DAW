@@ -59,7 +59,7 @@ std::vector<Arrived> bringIn(const fs::path& folder, Song& s, std::vector<const 
 
     // the project's rate comes from its first file. If many arrive at once, the first is one of those that most agree with.
     if (s.rate <= 0) { std::map<double, int> rates; for (auto& a : all) if (a.trouble.empty()) rates[a.info.rate]++; int most = 0; for (auto& a : all) if (a.trouble.empty() && rates[a.info.rate] > most) { most = rates[a.info.rate]; s.rate = a.info.rate; } if (rates.size() > 1) messages.push_back("These files do not all have the same sample rate. The song runs at " + thousands(s.rate) + ", which most of them have."); }
-    for (auto& a : all) if (a.trouble.empty() && a.info.rate != s.rate) a.trouble = quoted(nameOf(*a.item)) + " was left out: it has " + thousands(a.info.rate) + " samples a second, but the song runs at " + thousands(s.rate) + ". The program never changes a file\xe2\x80\x99s sample rate. Please export it again at " + thousands(s.rate) + ".";
+    for (auto& a : all) if (a.trouble.empty() && a.info.rate != s.rate) a.trouble = quoted(nameOf(*a.item)) + " was left out: it has " + thousands(a.info.rate) + " samples a second, but the song runs at " + thousands(s.rate) + ". The program never changes a file\xe2\x80\x99s sample rate. " + (a.item->known.what == What::whole ? "Please make the stems again from exactly this file, at its own rate." : "Please export it again at " + thousands(s.rate) + ".");
 
     done = 0;
     together(all.size(), [&](size_t i) {
@@ -136,7 +136,8 @@ void bring(const fs::path& folder, Song& s, const Delivery& d, bool fresh, std::
     if (lossyCount) messages.push_back(listOf(lossy) + (lossyCount == 1 ? " was" : " were") + " left out. MP3 and similar files have lost quality, and this program never uses them. Please download or export WAV instead.");
     if (!unknown.empty()) messages.push_back("Not used, because the program does not know what to do with them: " + listOf(unknown) + ".");
 
-    auto arrived = bringIn(folder, s, sounds, messages, say, control); std::erase_if(arrived, [](auto& a) { return !a.trouble.empty(); });
+    auto arrived = bringIn(folder, s, sounds, messages, say, control); std::string without = lossyCount == 1 ? lossy[0] + " was left out. MP3 and similar files have lost quality, and this program never uses them. Please load the original mix as WAV or FLAC." : std::string();
+    for (auto& a : arrived) if (a.item->known.what == What::whole && !a.trouble.empty()) without = a.trouble; std::erase_if(arrived, [](auto& a) { return !a.trouble.empty(); });
     if (!sounds.empty() && arrived.empty()) { std::string t = "None of the recordings could be used."; for (auto& m : messages) t += "\n" + m; throw FileError(t); }
     const auto isStem = [](const Known& k) { return k.what == What::stem || k.what == What::band; };
     // notes with sung recordings at most: the band is played by built-in sounds, and the recordings are matched to it
@@ -146,7 +147,7 @@ void bring(const fs::path& folder, Song& s, const Delivery& d, bool fresh, std::
     for (auto& a : arrived) {
         const Known& k = a.item->known; const bool toCompare = k.what == What::bandToCompare || (k.what == What::band && ownBand && fresh);
         if (Part* p = k.part ? s.find(k.part) : nullptr) { if (addVersion(*p, a.source, textFrom(pathFrom(nameOf(*a.item)).stem()))) { p->chosen = (int) p->sources.size() - 1; p->picks.clear(); } else messages.push_back(quoted(nameOf(*a.item)) + " is already one of the versions of " + p->name + "."); continue; }
-        if (toCompare || (k.what == What::whole && (anyStem || had))) { if (s.hasOriginal && !fresh) messages.push_back(quoted(nameOf(*a.item)) + " is now the original mix to compare with. Undo brings the earlier one back."); else if (s.hasOriginal) { messages.push_back(quoted(nameOf(*a.item)) + " was left out, because there is already an original mix."); continue; } s.original = a.source; s.hasOriginal = true; s.originalIsWhole = !toCompare; s.matchOriginal = ownBand || toCompare; continue; }
+        if (toCompare || (k.what == What::whole && (anyStem || had))) { if (s.hasOriginal && !fresh) messages.push_back(quoted(nameOf(*a.item)) + " is now the original mix to compare with. Undo brings the earlier one back."); else if (s.hasOriginal) { messages.push_back(quoted(nameOf(*a.item)) + " was left out, because there is already an original mix."); continue; } else if (!fresh) messages.push_back(quoted(nameOf(*a.item)) + " is now the original " + (toCompare ? "band" : "mix") + " to compare with."); s.original = a.source; s.hasOriginal = true; s.originalIsWhole = !toCompare; s.matchOriginal = ownBand || toCompare; continue; }
         const bool band = k.what == What::band && bands > 0; const int set = fresh ? k.set : k.set; Part* same = nullptr;
         // the same stem again, from another split of the song: a second version of the same part
         bool rest = false; if (set > 0 && k.role == Role::other) for (auto& n : names[set]) if (!names[0].count(n)) rest = true;         // "other" means less in a split that also has a guitar and a piano
@@ -159,6 +160,8 @@ void bring(const fs::path& folder, Song& s, const Delivery& d, bool fresh, std::
     attachNotes(s, d, fresh, messages, voiceWords); if (fresh) useAnalysis(s, d);
     if (ownBand && !fresh) for (size_t i = before; i < s.parts.size(); i++) if (s.parts[i].isVoice()) for (size_t j = 0; j < before; j++) if (s.parts[j].isVoice() && s.parts[j].playsSounds()) s.parts[j].muted = true;
     std::stable_sort(s.parts.begin() + (std::ptrdiff_t) before, s.parts.end(), [](auto& a, auto& b) { const auto rank = [](const Part& p) { return (p.isRecording() ? 0 : 1000) + (p.spare ? 100 : 0) + placeOf(p.role); }; return rank(a) < rank(b); });
+    if (const auto name = s.dropDouble(); !name.empty()) messages.push_back("\xe2\x80\x9c" + name + "\xe2\x80\x9d was the same recording as the original mix, so it is no longer a part.");
+    if (s.hasOriginal && s.originalIsWhole) s.originalLeftOut.clear(); else if (!without.empty() && s.hasStems()) s.originalLeftOut = without;
     if (s.parts.empty() && !s.hasOriginal) throw FileError("Nothing in there can be used.");
 }
 
@@ -183,7 +186,7 @@ Delivery lookAt(const std::vector<fs::path>& dropped) {
         for (auto i = fs::recursive_directory_iterator(p, fs::directory_options::skip_permission_denied, e); i != fs::recursive_directory_iterator(); i.increment(e)) { if (e || inside.size() > 3000) throw FileError("That folder holds too many files. Choose the folder of one song."); if (i.depth() > 4) { i.disable_recursion_pending(); continue; } if (i->is_regular_file(e)) inside.push_back(i->path()); }
         std::sort(inside.begin(), inside.end()); for (auto& f : inside) add(f, textFrom(f.lexically_relative(p).generic_u8string().empty() ? f.filename() : fs::path(f.lexically_relative(p).generic_u8string())));
     } catch (const FileError&) { throw; } catch (const std::runtime_error& x) { throw FileError(quoted(textFrom(p.filename())) + ": " + x.what()); }
-    std::vector<std::string> paths; for (auto& i : d.items) paths.push_back(i.path); const auto known = recognise(paths); for (size_t i = 0; i < known.size(); i++) d.items[i].known = known[i];
+    std::vector<std::string> paths; for (auto& i : d.items) paths.push_back(i.path); const auto known = recognise(paths, titles.empty() ? std::string() : titles[0]); for (size_t i = 0; i < known.size(); i++) d.items[i].known = known[i];
     // a project, or a song file from either program? Other readable text files are none of our business.
     int rank = 0; for (auto& i : d.items) if (i.known.what == What::project || i.known.what == What::songFile) { int r = 0; try { if (i.size < (64 << 20)) { const Json j = Json::parse(contents(i)); r = j["program"].text() == "Song Workbench" ? 2 : looksLikeOldSong(j) ? 1 : 0; } } catch (const std::exception&) { r = i.known.what == What::project || d.items.size() == 1 ? 1 : 0; } if (!r) { i.known.what = What::ignored; continue; } if (r > rank) { rank = r; d.whole = i.file; } }
     if (!d.whole.empty()) return d;
@@ -191,6 +194,11 @@ Delivery lookAt(const std::vector<fs::path>& dropped) {
     for (auto& t : titles) if (!t.empty()) { d.title = t; break; } if (d.title.empty()) { std::vector<std::string> v; for (auto& i : d.items) if (i.known.what != What::ignored && i.known.what != What::unknown && i.known.what != What::analysis) v.push_back(i.path); d.title = titleFrom(v); }
     if (!d.hasSound() && !d.count(What::notes)) throw FileError(d.count(What::lossy) ? "These files are MP3 or a similar kind that has lost quality, and this program never uses them. Please download or export the stems as WAV." : "Nothing in there can be used. Drop WAV or FLAC stems, note files (.mid), a song file, or a ZIP or folder that holds them.");
     return d;
+}
+
+bool expect(Delivery& d, const Song& s) {
+    if (!d.whole.empty() || !s.hasStems() || (s.hasOriginal && s.originalIsWhole) || d.count(What::whole)) return false; std::vector<Delivery::Item*> all, named; for (auto& i : d.items) if (i.known.what == What::stem || i.known.what == What::band) { all.push_back(&i); if (sameTitle(textFrom(pathFrom(nameOf(i)).stem()), s.title)) named.push_back(&i); }
+    if (named.empty() && all.size() == 1 && !all[0]->known.sure) named = all; if (named.size() != 1) return false; named[0]->known.what = What::whole; named[0]->known.name = "Original mix"; return true;
 }
 
 Opened importSong(const Library& lib, const Delivery& d, const std::string& title, const Say& say, BuildControl* control) {

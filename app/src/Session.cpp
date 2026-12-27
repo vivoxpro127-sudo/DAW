@@ -90,7 +90,7 @@ juce::String Session::savedMessage() const { const auto t = saver.trouble(); ret
 
 void Session::use(Opened o) {
     stopHearing(); found.reset(); hearFailed = false; tooLoud = 0; saver.flush(); history.start(o.song); folder = o.folder; seen = 0; player->open(song(), folder); player->setAsFinished((bool) setting("asFinished", false) && song().finish); keepSetting("lastSong", text(textFrom(folder)));
-    listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); juce::StringArray m; for (auto& t : o.messages) m.add(text(t)); say(m.joinIntoString("\n"));
+    listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); juce::StringArray m; for (auto& t : o.messages) m.add(text(t)); arrival = m.joinIntoString("\n"); say(arrival);
 }
 
 void Session::start() {
@@ -139,15 +139,21 @@ void Session::added(const Added& a, const fs::path& at, const Done& done) {
     if (at != folder) { done({}); return; } stopHearing();
     edit([&](Song& s) {
         for (auto& p : a.song.parts) if (auto* q = s.find(p.id)) { if (p.sources.size() > q->sources.size()) { q->sources = p.sources; q->chosen = p.chosen; q->picks = p.picks; } if (p.muted && !q->muted && q->playsSounds()) q->muted = true; } else s.parts.push_back(p);
-        if (a.song.hasOriginal) { s.original = a.song.original; s.originalIsWhole = a.song.originalIsWhole; s.matchOriginal = a.song.matchOriginal; } s.hasOriginal = a.song.hasOriginal; s.rate = a.song.rate; s.seconds = std::max(s.seconds, a.song.seconds); s.toFind |= a.song.toFind;
+        if (a.song.hasOriginal) { s.original = a.song.original; s.originalIsWhole = a.song.originalIsWhole; s.matchOriginal = a.song.matchOriginal; } s.hasOriginal = a.song.hasOriginal; s.originalLeftOut = a.song.originalLeftOut; s.dropDouble(); s.rate = a.song.rate; s.seconds = std::max(s.seconds, a.song.seconds); s.toFind |= a.song.toFind;
     });
-    hearFailed = false; juce::StringArray m; for (auto& t : a.messages) m.add(text(t)); say(m.joinIntoString("\n")); done({});
+    hearFailed = false; juce::StringArray m; for (auto& t : a.messages) m.add(text(t)); arrival = m.joinIntoString("\n"); say(arrival); done({});
 }
 void Session::addVersion(int part, const juce::File& file, Done done) {
     if (working || !hasSong()) { done("Another job is still running. Try again in a moment."); return; }
     job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder; const auto f = pathOf(file);
     inBackground([this, now, at, f, part, control, done] { try { const auto a = importVersion(at, now, part, f, control.get()); onScreen([this, a, at, done] { added(a, at, done); }); } catch (const BuildCancelled&) { onScreen([done] { done({}); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); } });
 }
+void Session::addOriginal(const juce::File& f, Done done) {
+    lookAt({ f.getFullPathName() }, [this, done](std::shared_ptr<Delivery> d, juce::String trouble) {
+        if (!d) { done(trouble); return; } if (!d->whole.empty() || d->items.size() != 1 || !d->hasSound()) { done("Please choose one WAV or FLAC file: the finished song."); return; } if (!hasSong()) return;
+        d->items[0].known.what = What::whole; bringIn(d, {}, true, [this](juce::String t) { say(t); }, done); });
+}
+void Session::useAsOriginal(int part) { edit([part](Song& s) { s.useAsOriginal(part); }); hearFailed = false; }
 void Session::addLeftOut(Done done) {
     if (working || !hasSong()) { done("Another job is still running. Try again in a moment."); return; }
     job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder;
@@ -172,7 +178,7 @@ juce::StringArray Session::fillMissing(const juce::Array<juce::File>& files) {
 
 // ---------------------------------------------------------------- listening to the stems
 
-std::vector<Source> Session::stemsNow() const { std::vector<Source> v; if (!hasSong()) return v; for (auto& p : song().parts) if (countsAsStem(p)) v.push_back(asStem(p).source()); if (song().hasOriginal) v.push_back(song().original); for (auto& q : v) q.label.clear(); return v; }
+std::vector<Source> Session::stemsNow() const { std::vector<Source> v; if (!hasSong()) return v; for (auto& p : song().parts) if (countsAsStem(p)) v.push_back(asStem(p).source()); if (song().hasOriginal) { v.push_back({}); v.push_back(song().original); } for (auto& q : v) q.label.clear(); return v; }
 void Session::stopHearing() { if (earControl) earControl->cancelled = true; if (ear.joinable()) ear.join(); earControl = {}; hearingFor = 0; }
 
 void Session::hear(int find) {
@@ -185,12 +191,14 @@ void Session::hear(int find) {
             if (now.hasOriginal && now.originalIsWhole && (find & Song::findPlaces)) if (const auto s = studio.waitFor(recipeOfOriginal(now, at), control.get()); s.audio) t.original = s.audio;
             if (!drums.empty()) t.drums = makeNotes(drums); if (t.stems.empty()) throw FileError("There is no recording to listen to."); f = listen(t, control.get());
         } catch (const BuildCancelled&) { return; } catch (const std::exception& x) { trouble = text(x.what()); }
-        onScreen([this, f, trouble, control, stems] { if (control != earControl) return; hearingFor = 0; if (!f) { hearFailed = true; say(trouble); listeners.call(&Listener::songChanged); return; } if (f->found & Song::findPlaces) { found = *f; foundFor = stems; } heardAll(*f); });
+        onScreen([this, f, trouble, control, stems] { if (control != earControl) return; hearingFor = 0; if (!f) { hearFailed = true; say(trouble); listeners.call(&Listener::songChanged); return; } if (f->found & Song::findPlaces) { found = *f; foundFor = stems; timesFound++; } heardAll(*f); });
     });
     listeners.call(&Listener::songChanged);
 }
 void Session::heardAll(const Findings& f) {
-    const auto t = text(describe([&] { Song s = song(); takeIn(s, f); return s; }(), f)); history.revise([&](Song& s) { takeIn(s, f); }); changed(false); if (t.isNotEmpty()) say(t);
+    const auto t = text(describe([&] { Song s = song(); takeIn(s, f); return s; }(), f)); history.revise([&](Song& s) { takeIn(s, f); }); changed(false); if (t.isEmpty()) return;
+    // what was told about the files that came in stays, such as why one of them was left out
+    const bool both = arrival.isNotEmpty() && (ofCard ? underneath : shownMessage) == arrival; const auto all = both ? arrival + "\n" + t : t; arrival.clear(); say(all);
 }
 
 // ---------------------------------------------------------------- saving files

@@ -30,9 +30,10 @@ std::string wav(const Rendered& r, int64_t late = 0) {
     std::string o; const auto n = (int64_t) r.left.size(); std::vector<float> a((size_t) n), b((size_t) n); for (int64_t i = late; i < n; i++) { a[(size_t) i] = (float) r.left[(size_t) (i - late)]; b[(size_t) i] = (float) r.right[(size_t) (i - late)]; }
     WavWriter w([&](const uint8_t* d, size_t k) { o.append((const char*) d, k); }, 48000, Depth::bits24, n); w.write(a.data(), b.data(), (int) n); w.close(); return o;
 }
-juce::File delivery(const juce::File& room) {
-    const auto to = room.getChildFile("Paper Lanterns stems.zip"); if (to.existsAsFile()) return to; const Song s = madeUp(); Studio studio(4); MixPlan plan; plan.rate = { 48000 }; plan.seconds = s.seconds; plan.compressors = false; plan.volume = -9; plan.tail = 0; plan.pump = std::make_shared<Pump>(pumpNotes(s), s.bpm(), s.soundRate());
-    for (auto& p : s.parts) { Take t; t.audio = studio.waitFor(recipeOf(s, p, {})).audio; plan.parts.push_back({ { t }, plainStrip(p, true) }); } ZipWriter z(pathOf(to)); z.add("Paper Lanterns.wav", wav(renderMix(plan)));
+std::string otherRate(std::string w) { const uint32_t r = 44100, b = 44100 * 6; std::memcpy(&w[24], &r, 4); std::memcpy(&w[28], &b, 4); return w; }      // says 44,100
+juce::File delivery(const juce::File& room, const char* kind = "") {           // kind: "alone" without the original mix, "other rate" with one that cannot be used
+    const bool with = std::string(kind) != "alone"; const auto to = room.getChildFile(juce::String("Paper Lanterns stems") + (*kind ? " (" + juce::String(kind) + ")" : juce::String()) + ".zip"); if (to.existsAsFile()) return to; const Song s = madeUp(); Studio studio(4); MixPlan plan; plan.rate = { 48000 }; plan.seconds = s.seconds; plan.compressors = false; plan.volume = -9; plan.tail = 0; plan.pump = std::make_shared<Pump>(pumpNotes(s), s.bpm(), s.soundRate());
+    for (auto& p : s.parts) { Take t; t.audio = studio.waitFor(recipeOf(s, p, {})).audio; plan.parts.push_back({ { t }, plainStrip(p, true) }); } ZipWriter z(pathOf(to)); const std::string mix = wav(renderMix(plan)); if (with) z.add("Paper Lanterns.wav", std::string(kind) == "other rate" ? otherRate(mix) : mix); else room.getChildFile("Paper Lanterns.wav").replaceWithData(mix.data(), mix.size());
     for (size_t i = 0; i < s.parts.size(); i++) if (s.parts[i].name != "Hidden") { Rendered r = renderMix(plan, (int) i); const double g = decibels(-9); for (auto* c : { &r.left, &r.right }) for (auto& x : *c) x = (std::remove_reference_t<decltype(x)>) (x * g); z.add("Paper Lanterns (" + s.parts[i].name + ").wav", wav(r, s.parts[i].name == "Guitar" ? 610 : 0)); if (s.parts[i].name == "Bass") { Song one = s; one.parts = { s.parts[i] }; const auto m = writeNoteFile(one); z.add("Paper Lanterns (Bass).mid", std::string(m.begin(), m.end())); } }
     z.finish(); return to;
 }
@@ -66,7 +67,7 @@ struct Hands {
     void shot() { shots++; if (pictures == juce::File()) return; on([&] { const auto image = screen->createComponentSnapshot(screen->getLocalBounds(), true, 1); juce::FileOutputStream o(pictures.getChildFile(name.replaceCharacters(" ,:", "---") + "-" + juce::String(shots) + ".png")); o.setPosition(0); o.truncate(); juce::PNGImageFormat().writeImageToStream(image, o); }); }
     Song song() { return on([&] { return session->song(); }); }
     const Part part(const char* n) { const Song s = song(); for (auto& p : s.parts) if (p.name == n) return p; throw Failed(std::string("no part called ") + n); }
-    void bring() { drop(delivery(room.getParentDirectory())); until("the files were looked at", [&] { return find("Make a new song") != nullptr; }); shot(); press("Make a new song"); until("the song was opened", [&] { return session->hasSong() && !session->isBusy() && !find("Make a new song"); }); until("the stems were heard", [&] { return session->findings() && !session->hearing(); }); }
+    void bring(const char* kind = "") { drop(delivery(room.getParentDirectory(), kind)); until("the files were looked at", [&] { return find("Make a new song") != nullptr; }); shot(); press("Make a new song"); until("the song was opened", [&] { return session->hasSong() && !session->isBusy() && !find("Make a new song"); }); until("the stems were heard", [&] { return session->findings() && !session->hearing(); }); }
 };
 struct ScreenTest { const char* name; std::function<void(Hands&)> run; };
 std::vector<ScreenTest>& all() { static std::vector<ScreenTest> v; return v; }
@@ -91,6 +92,21 @@ TEST("Checking the stems: line up, hear and add what is missing") {
     h.press("Line it up"); h.until("it was lined up", [&] { return h.session->song().parts[2].source().shift != 0 && !h.session->hearing(); }); CHECK(h.part("Guitar").source().shift == -610); h.until("it was checked again", [&] { return h.session->findingsFit(); }); h.shot(); CHECK(h.reads("The stems line up with the original mix.")); CHECK(!h.sees("Line it up"));
     h.press("Add what is missing as a part"); h.until("the part was added", [&] { return h.session->song().parts.size() == 5 && !h.session->isBusy(); }); h.shot(); CHECK(h.song().parts.back().name == "Left out"); if (!h.sees("Check again")) h.press("Check the stems"); h.until("it was checked", [&] { return !h.session->hearing(); }); if (!h.on([&] { return h.session->findingsFit(); })) { h.press("Check again"); h.until("it was checked once more", [&] { return h.session->findingsFit(); }); } h.shot(); CHECK(h.on([&] { return h.session->findings()->missing < -80; }));
     h.press("Undo"); CHECK(h.song().parts.size() == 4); h.press("Undo"); CHECK(h.part("Guitar").source().shift == 0); h.press("Redo"); CHECK(h.part("Guitar").source().shift == -610);
+}
+
+TEST("The original mix comes later") {
+    h.open(); h.bring("alone"); CHECK(!h.song().hasOriginal); h.press("Check the stems"); CHECK(h.reads("Without the original mix, nobody can tell")); CHECK(h.sees("Choose the original mix") && !h.sees("Hear what is missing")); h.shot();
+    const auto mix = h.room.getParentDirectory().getChildFile("Paper Lanterns.wav"); const auto dropIt = [&] { h.drop(mix); h.until("the file was looked at", [&] { return h.find("Add to this song") != nullptr; }); };
+    dropIt(); h.shot(); CHECK(h.on([&] { return h.need<juce::ComboBox>("What is Paper Lanterns.wav").getText() == "The original mix" && h.need<juce::Button>("Add to this song").getToggleState() && !h.need<juce::Button>("Make a new song").getToggleState(); })); CHECK(h.reads("has no original mix yet"));
+    h.press("Add to this song"); const auto compared = [&] { h.until("it was compared", [&] { return h.session->song().hasOriginal && !h.session->hearing() && h.session->findings() && h.session->findings()->compared && h.session->findingsFit(); }); CHECK(h.song().parts.size() == 4 && h.song().originalIsWhole); CHECK(h.sees("Hear the original mix") && h.sees("Hear what is missing") && h.sees("Line it up") && !h.sees("Choose the original mix")); }; compared(); CHECK(h.reads("is now the original mix to compare with")); h.shot();
+    // taken for a stem all the same, as version 0.3.0 did: the check notices, and one press puts it right
+    while (h.song().hasOriginal) h.press("Undo"); dropIt(); h.choose("What is Paper Lanterns.wav", "Other"); h.press("Add to this song"); h.until("it was noticed", [&] { return h.session->song().parts.size() == 5 && !h.session->hearing() && h.session->findings() && h.session->findings()->whole; }); h.shot(); CHECK(h.reads("One of these stems is most likely the finished song itself.")); CHECK(h.reads("It sounds like the finished song, and plays on top of them")); h.press("Use it as the original mix"); compared(); h.shot(); h.press("Undo"); CHECK(h.song().parts.size() == 5 && !h.song().hasOriginal);
+    // the same from the settings of the part
+    const juce::String name = text(h.song().parts.back().name); h.press("More", name); h.shot(); h.press("Use as the original mix", name); compared();
+}
+
+TEST("An original mix that cannot be used: the reason stays readable") {
+    h.open(); h.bring("other rate"); CHECK(!h.song().hasOriginal && h.song().parts.size() == 4); CHECK(h.reads("it has 44,100 samples a second")); h.shot(); h.press("Check the stems"); CHECK(h.reads("There is no original mix to compare with")); CHECK(h.sees("Choose the original mix")); h.shot(); h.close(); h.open(); h.until("the song was opened again", [&] { return h.session->hasSong(); }); h.press("Check the stems"); h.until("they were checked", [&] { return h.session->findingsFit() && !h.session->hearing(); }); CHECK(h.reads("make the stems again from exactly this file"));
 }
 
 TEST("Correcting speed, bars and key by hand") {

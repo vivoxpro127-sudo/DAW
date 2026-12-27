@@ -50,3 +50,15 @@ TEST("Listening: stems out of line, missing sound, leaks and doubles") {
     // recordings that say when they were started, and stopping early
     t.stems = stems; for (auto& x : t.stems) x.fileStart = 3600; t.stems[1].fileStart = 3600.5; f = listen(t); CHECK(f.places.size() == 1 && f.places[0].late == -24000); BuildControl stop; stop.cancelled = true; bool stopped = false; try { listen(t, &stop); } catch (const BuildCancelled&) { stopped = true; } CHECK(stopped); EarTask none; CHECK(listen(none).places.empty());
 }
+
+TEST("Listening: the finished song among the stems") {
+    Studio studio(2); const Song s = band(120, 4, false, 0, { 0, true }, 0, 8); EarTask t = taskOf(s, studio); t.find = Song::findPlaces; const auto stems = t.stems; const auto n = (size_t) (s.seconds * 48000);
+    const auto together = [&](double voices) { auto m = std::make_shared<PartAudio>(); m->rate = 48000; m->left.assign(n, 0); m->right = m->left; for (auto& x : stems) { const float g = x.role == Role::voice ? (float) voices : 1.f; for (size_t i = 0; i < std::min(n, (size_t) x.audio->length()); i++) { m->left[i] += x.audio->channel(0)[i] * g; m->right[i] += x.audio->channel(1)[i] * g; } } return m; };
+    const auto with = [&](std::shared_ptr<PartAudio> a, Role r = Role::other) { EarTask u = t; u.stems.push_back(stems[0]); auto& e = u.stems.back(); e.part = 99; e.role = r; e.audio = a; return listen(u); }; const auto mix = together(1);
+    Findings f = listen(t); CHECK(f.whole == 0 && !f.compared); f = with(mix); CHECK(f.whole == 99 && !f.band && f.places.empty() && f.twins.empty() && f.leaks.empty()); CHECK(f.compared && f.missing < -90);         // and the stems are compared with it already
+    f = with(moved(*mix, 1105, .4), Role::voice); CHECK(f.whole == 99); auto loud = moved(*mix, 0, 4); for (auto* c : { &loud->left, &loud->right }) for (auto& x : *c) x = std::tanh(x); f = with(loud); CHECK(f.whole == 99 && !f.band);        // later and softer, or mastered hard
+    f = with(together(0)); CHECK(f.whole == 99 && f.band && !f.compared); CHECK(describe(s, f).find("band plays twice") != std::string::npos);
+    // no false alarms: a doubled stem, one very loud stem, two of the stems in one file, and very leaky stems
+    CHECK(with(moved(*stems[1].audio, 0, .8), stems[1].role).whole == 0); { EarTask u = t; for (size_t i = 0; i < stems.size(); i++) { u.stems = stems; u.stems[i].audio = moved(*stems[i].audio, 0, 5); CHECK(listen(u).whole == 0); } } { auto two = moved(*stems[1].audio, 0); for (size_t i = 0; i < n && i < two->left.size() && i < (size_t) stems[2].audio->length(); i++) { two->left[i] += stems[2].audio->channel(0)[i]; two->right[i] += stems[2].audio->channel(1)[i]; } CHECK(with(two).whole == 0); }
+    { EarTask u = t; for (size_t i = 0; i < stems.size(); i++) { auto x = moved(*stems[i].audio, 0); for (size_t k = 0; k < x->left.size() && k < n; k++) { x->left[k] += mix->left[k] * .1f; x->right[k] += mix->right[k] * .1f; } u.stems[i].audio = x; } CHECK(listen(u).whole == 0); }
+}

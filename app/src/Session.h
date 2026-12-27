@@ -56,6 +56,7 @@ public:
     void hear(int find);                                        // some of Song::find...
     int hearing() const { return hearingFor; }                  // what is being looked for now, 0 for nothing
     const wb::Findings* findings() const { return found ? &*found : nullptr; }
+    int findingsNumber() const { return timesFound; }           // another one for every new check
     bool findingsFit() const { return found && foundFor == stemsNow(); }       // false once the stems have changed since
 
     // ---- opening and keeping ----
@@ -70,6 +71,8 @@ public:
     void lookAt(const juce::StringArray& files, std::function<void(std::shared_ptr<wb::Delivery>, juce::String trouble)>);
     void bringIn(std::shared_ptr<wb::Delivery>, const juce::String& title, bool intoThisSong, Progress, Done);
     void addVersion(int part, const juce::File&, Done);
+    void addOriginal(const juce::File&, Done);                  // the finished mix, to compare the stems with
+    void useAsOriginal(int part);                               // a part that turned out to be the finished mix
     void addLeftOut(Done);                                      // what the original mix has and the stems have not, as a part of its own
     void pack(const juce::File& zip, Done);                     // the whole project, for another computer
     juce::StringArray fillMissing(const juce::Array<juce::File>&);      // takes the files the song is waiting for, returns the rest
@@ -98,6 +101,6 @@ private:
     juce::File settingsFile; juce::DynamicObject::Ptr settings { new juce::DynamicObject };
     wb::Library library; wb::Saver saver { library }; wb::Studio studio; SoundOutput card; std::unique_ptr<wb::Desk> player; wb::History history; wb::fs::path folder;
     std::thread worker; bool working = false; std::shared_ptr<wb::BuildControl> job; std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>>(true) };
-    std::thread ear; std::shared_ptr<wb::BuildControl> earControl; int hearingFor = 0; bool hearFailed = false; std::optional<wb::Findings> found; std::vector<wb::Source> foundFor; float tooLoud = 0;
-    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false, ofCard = false; juce::String lastSaved, shownMessage, underneath;
+    std::thread ear; std::shared_ptr<wb::BuildControl> earControl; int hearingFor = 0; bool hearFailed = false; std::optional<wb::Findings> found; std::vector<wb::Source> foundFor; int timesFound = 0; float tooLoud = 0;
+    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false, ofCard = false; juce::String lastSaved, shownMessage, underneath, arrival;       // arrival: what was told when files came in
 };

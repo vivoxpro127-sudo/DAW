@@ -77,6 +77,7 @@ struct Song {
     std::vector<Part> parts;
     Source original; bool hasOriginal = false, matchOriginal = true;    // the original band, to compare with
     bool originalIsWhole = false;                                       // the original is the finished mix with its vocals, not only the band
+    std::string originalLeftOut;                                        // why a finished mix that was offered is not here, in words for the owner
     Placement placement = Placement::balanced;
     bool compressors = true; double volume = 0;                         // for the whole song. Songs made of stems start without the compressors
     bool finish = true;                                                 // bring the saved song to an even loudness
@@ -94,6 +95,8 @@ struct Song {
     void moveBars(const Timing&);
     // Plays faster or slower. Only for songs without recordings, because a recording's speed cannot be changed.
     void setSpeed(const Timing&);
+    bool useAsOriginal(int part);           // this recording is the finished song: compare with it, instead of playing it as a part
+    std::string dropDouble();               // takes away a part that is the original mix itself, and gives its name
     // Only this stretch, as a song of its own: notes, bars and sections counted from its start, recordings played from their middle.
     Song cut(double from, double to) const;
     std::vector<Section> shownSections() const;             // one every 8 bars if the song has none

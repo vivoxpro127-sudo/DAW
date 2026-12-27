@@ -66,6 +66,14 @@ std::vector<Section> Song::shownSections() const {
     std::vector<Section> s; for (int i = 0; i == 0 || i * 8 < bars(); i++) s.push_back({ i * 8, "Bar " + std::to_string(i * 8 + 1) }); return s;
 }
 int Song::sectionAt(double at) const { const auto s = shownSections(); int k = 0; for (size_t i = 0; i < s.size(); i++) if (at >= timing.secondsOfBar(s[i].bar) - .02) k = (int) i; return k; }
+bool Song::useAsOriginal(int part) {
+    Part* p = find(part); if (!p || !p->isRecording()) return false; Source q = p->source(); q.shift = 0; q.label.clear(); original = q; hasOriginal = originalIsWhole = true; originalLeftOut.clear(); matchOriginal = !q.ownLevel;
+    if (p->notes && !p->notes->empty()) p->muted = p->spare = true; else std::erase_if(parts, [&](auto& x) { return x.id == part; }); if (hasStems()) toFind |= findPlaces; return true;
+}
+std::string Song::dropDouble() {
+    if (!hasOriginal || !originalIsWhole || original.fingerprint.empty()) return {}; int stems = 0; for (auto& p : parts) stems += p.isRecording() && !p.spare; if (stems < 2) return {};
+    for (auto& p : parts) if (p.isRecording() && p.sources.size() == 1 && p.source().fingerprint == original.fingerprint) { const std::string name = p.name; const Source q = original; const bool match = matchOriginal; useAsOriginal(p.id); original = q; matchOriginal = match; return name; } return {};
+}
 Song Song::cut(double from, double to) const {
     Song c = *this; const double r = soundRate().perSecond; const auto first = (int64_t) roundHalfUp(from * r); const double begin = (double) first / r; c.seconds = std::min(to, seconds) - begin; c.builtIn.clear(); c.toFind = 0;
     int bar = std::max(0, timing.barAt(begin)); if (timing.secondsOfBar(bar) < begin - .001) bar++;                // the first bar that starts in this stretch becomes bar 1

@@ -15,6 +15,8 @@ struct Delivery {
     std::string describe() const;                               // "5 stems, the original mix and notes"
 };
 Delivery lookAt(const std::vector<fs::path>& dropped);          // throws FileError if nothing in it can be used
+// The same files, meant for this song. If it has stems but no original mix, a file with the song's name is taken as that, and so is a single one whose name tells nothing.
+bool expect(Delivery&, const Song& here);                       // true if that changed anything
 
 using Say = std::function<void(const std::string&)>;
 Opened importSong(const Library&, const Delivery&, const std::string& title, const Say& = {}, BuildControl* = nullptr);

@@ -106,7 +106,7 @@ Json writeProject(const Song& s) {
     j.set("wholeSongCompressors", s.compressors).set("wholeSongVolume", s.volume).set("finalLoudness", s.finish);
     j.set("seconds", s.seconds); j.set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original");
     Json secs = Json::makeList(); for (auto& q : s.sections) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("name", q.name); secs.add(std::move(x)); } j.set("sections", secs);
-    if (s.hasOriginal) { Json x = writeSource(s.original); x.set("matchLoudness", s.matchOriginal); if (s.originalIsWhole) x.set("finishedMix", true); j.set("originalBand", x); }
+    if (s.hasOriginal) { Json x = writeSource(s.original); x.set("matchLoudness", s.matchOriginal); if (s.originalIsWhole) x.set("finishedMix", true); j.set("originalBand", x); } if (!s.originalLeftOut.empty()) j.set("whyNoOriginalMix", s.originalLeftOut);
     Json parts = Json::makeList();
     for (auto& p : s.parts) {
         Json t = Json::makeObject(); t.set("id", p.id).set("name", p.name).set("role", startFor(p.role).id).set("volume", p.volume).set("position", p.position).set("tone", p.tone).set("space", p.space).set("pump", p.pump).set("muted", p.muted);
@@ -127,7 +127,7 @@ Song readProject(const Json& j) {
     s.compressors = !j.has("wholeSongCompressors") || j["wholeSongCompressors"].truthy(); s.finish = !j.has("finalLoudness") || j["finalLoudness"].truthy(); s.volume = within(j["wholeSongVolume"], 0, -60, 24); s.seconds = j["seconds"].number();
     s.placement = j["synthPlacement"].text() == "original" ? Placement::original : Placement::balanced;
     for (auto& q : j["sections"].list()) s.sections.push_back({ std::max(0, (int) q["bar"].number(1) - 1), q["name"].text() });
-    if (j["originalBand"].isObject()) { s.hasOriginal = true; s.original = readSource(j["originalBand"]); s.matchOriginal = !j["originalBand"].has("matchLoudness") || j["originalBand"]["matchLoudness"].truthy(); s.originalIsWhole = j["originalBand"]["finishedMix"].truthy(); }
+    if (j["originalBand"].isObject()) { s.hasOriginal = true; s.original = readSource(j["originalBand"]); s.matchOriginal = !j["originalBand"].has("matchLoudness") || j["originalBand"]["matchLoudness"].truthy(); s.originalIsWhole = j["originalBand"]["finishedMix"].truthy(); } s.originalLeftOut = j["whyNoOriginalMix"].text();
     for (auto& t : j["parts"].list()) {
         Part p; p.id = (int) t["id"].number(); if (p.id <= 0 || s.find(p.id)) p.id = s.newId(); p.name = t["name"].text(); if (!roleFrom(t["role"].text(), p.role)) p.role = Role::synth;
         p.volume = within(t["volume"], 0, -60, 24); p.tone = within(t["tone"], 0, -1, 1); p.space = within(t["space"], 0, 0, 1); p.pump = within(t["pump"], 0, 0, 40); p.muted = t["muted"].truthy(); p.position = within(t["position"], 0, -1, 1); p.label = t["label"].text(); p.spare = t["spare"].truthy();

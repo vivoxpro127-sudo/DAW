@@ -22,6 +22,7 @@ struct Findings {
     bool compared = false; double missing = -100, gain = 0;     // the loudness of what the stems leave out, compared to the original, and how much louder the original is, in dB
     struct Gap { double from = 0, to = 0, level = -100; }; std::vector<Gap> gaps;       // where most is missing
 
+    int whole = 0; bool band = false;                           // this part holds what all the others hold together, so it is the finished song. Band: all but the voices
     struct Leak { int part = 0; double level = -100; }; std::vector<Leak> leaks;        // faint sound of the other parts in a stem's quiet moments, compared to its loud ones
     std::vector<std::pair<int, int>> twins;                     // stems that hold nearly the same sound
     std::vector<std::string> notes;                             // other things worth telling

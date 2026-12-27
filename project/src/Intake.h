@@ -16,7 +16,9 @@ struct Known {
     int part = 0;                                                                // set by the owner: this is another version of that part
 };
 // paths: with their folders, "/" between them. The answers are in the same order.
-std::vector<Known> recognise(const std::vector<std::string>& paths);
+// title: of the song, if the name of a ZIP or folder tells.
+std::vector<Known> recognise(const std::vector<std::string>& paths, const std::string& title = {});
+bool sameTitle(const std::string&, const std::string&);     // apart from numbers, signs, capitals and the word "stems". Not if it is only the name of a part, such as "Bass"
 
 // A song title from the name of a ZIP or folder, or from what several file names share.
 std::string titleFrom(const std::string& name);

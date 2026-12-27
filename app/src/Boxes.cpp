@@ -31,7 +31,7 @@ void Box::buttonsRight(Stack& s, std::vector<Press*> all) { auto r = s.row(44); 
 OpenBox::OpenBox(Session& s) : Box("Open a song"), session(s),
     about("Drop files anywhere on the window, or choose them here: a ZIP or folder with the stems of any song, loose WAV or FLAC files, note files (MIDI), a song file, or a packed project. The original mix can come along, to compare with. Your files are copied and never changed.", lettering(14), true), nameLabel("Song name", lettering(15, Weight::strong)), status({}, lettering(15, Weight::strong)), foundLabel("What each file is. Change it if the program guessed wrong.", lettering(14), true) {
     for (juce::Component* c : std::initializer_list<juce::Component*> { &about, &files, &folder, &status, &cancel }) panel.addAndMakeVisible(c); for (juce::Component* c : std::initializer_list<juce::Component*> { &nameLabel, &name, &foundLabel, &add, &open }) panel.addChildComponent(c);
-    prepareText(name, "Song name"); name.setIndents(12, 12); name.onReturnKey = [this] { go(false); }; name.onEscapeKey = [this] { close(); }; files.onClick = [this] { choose(false); }; folder.onClick = [this] { choose(true); };
+    prepareText(name, "Song name"); name.setIndents(12, 12); name.onReturnKey = [this] { go(addFirst); }; name.onEscapeKey = [this] { close(); }; files.onClick = [this] { choose(false); }; folder.onClick = [this] { choose(true); };
     open.setToggleState(true, juce::dontSendNotification); open.onClick = [this] { go(false); }; add.onClick = [this] { go(true); }; cancel.onClick = [this] { if (busy) { session.stopWork(); cancel.setEnabled(false); tell(text("Stopping\xe2\x80\xa6"), false); } else close(); };
 }
 void OpenBox::tell(const juce::String& t, bool trouble) { status.error = trouble; status.set(t); status.repaint(); again(); }
@@ -48,7 +48,9 @@ void OpenBox::look(const juce::StringArray& more) {
 namespace { enum Choice { leaveOut = 1, wholeMix, bandToHear, bandInOne, asNotes, firstRole = 100, firstPart = 300 }; }
 
 void OpenBox::list() {
-    items.clear(); const bool whole = !found->whole.empty(); const Song* here = session.hasSong() ? &session.song() : nullptr;
+    items.clear(); const bool whole = !found->whole.empty(); const Song* here = session.hasSong() ? &session.song() : nullptr; const bool guessed = here && expect(*found, *here);
+    // Only the finished mix, and the open song has none yet: then it most likely belongs there.
+    addFirst = here && !whole && here->hasStems() && !(here->hasOriginal && here->originalIsWhole) && found->count(What::whole) == 1 && found->count(What::stem) + found->count(What::band) == 0;
     if (!whole) for (size_t i = 0; i < found->items.size(); i++) {
         const auto& it = found->items[i]; const auto w = it.known.what; if (w != What::stem && w != What::band && w != What::whole && w != What::notes) continue; Item x; x.index = i; x.name = std::make_unique<Words>(text(it.path), lettering(14, Weight::strong)); x.name->place = juce::Justification::centredLeft; x.what = std::make_unique<juce::ComboBox>(); auto& c = *x.what; c.setTitle("What is " + text(it.path)); c.setHasFocusOutline(true);
         if (w == What::notes) { c.addItem("Notes", asNotes); c.addItem("Leave it out", leaveOut); c.setSelectedId(asNotes, juce::dontSendNotification); }
@@ -64,8 +66,8 @@ void OpenBox::list() {
         };
         panel.addAndMakeVisible(*x.name); panel.addAndMakeVisible(c); items.push_back(std::move(x));
     }
-    name.setVisible(true); nameLabel.setVisible(true); foundLabel.setVisible(!items.empty()); name.setTextToShowWhenEmpty(whole ? juce::String("Taken from the file if left empty") : text(found->title), Colours::now().dim); if (name.isEmpty() && !whole) name.setText(text(found->title), juce::dontSendNotification); open.setVisible(true); open.setButtonText(whole ? "Open" : "Make a new song"); add.setVisible(!whole && session.hasSong());
-    tell(whole ? "Ready to open " + text(textFrom(found->whole.filename())) + "." : "Found " + text(found->describe()) + ".", false); name.grabKeyboardFocus();
+    name.setVisible(true); nameLabel.setVisible(true); foundLabel.setVisible(!items.empty()); name.setTextToShowWhenEmpty(whole ? juce::String("Taken from the file if left empty") : text(found->title), Colours::now().dim); if (name.isEmpty() && !whole) name.setText(text(found->title), juce::dontSendNotification); open.setVisible(true); open.setButtonText(whole ? "Open" : "Make a new song"); add.setVisible(!whole && session.hasSong()); open.setToggleState(!addFirst, juce::dontSendNotification); add.setToggleState(addFirst, juce::dontSendNotification);
+    tell(whole ? "Ready to open " + text(textFrom(found->whole.filename())) + "." : (addFirst ? text("\xe2\x80\x9c") + text(here->title) + text("\xe2\x80\x9d has no original mix yet, so ") + (guessed ? "this file is taken as that. If it is a stem, change it above." : "you can add it.") : "Found " + text(found->describe()) + "."), false); name.grabKeyboardFocus();
 }
 void OpenBox::working(bool on) { busy = on; for (juce::Component* c : std::initializer_list<juce::Component*> { &files, &folder, &name, &add, &open }) c->setEnabled(!on); for (auto& i : items) i.what->setEnabled(!on); cancel.setEnabled(true); cancel.setButtonText(on ? "Stop" : "Cancel"); }
 void OpenBox::go(bool here) {

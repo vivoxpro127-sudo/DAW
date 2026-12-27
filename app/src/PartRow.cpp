@@ -15,15 +15,16 @@ void Swatches::mouseUp(const juce::MouseEvent& e) { const auto all = palette(); 
 
 PartSettings::PartSettings(Session& s, int part) : session(s), id(part), nameLabel("Name", lettering(14, Weight::strong)), kindLabel("Kind", lettering(14, Weight::strong)), noteLabel("Note to yourself", lettering(14, Weight::strong)), placeLabel("Place in time", lettering(14, Weight::strong)), placeNow({}, lettering(14), true), versionLabel("Version", lettering(14, Weight::strong)), fileInfo({}, lettering(13), true),
     colour([this](uint32_t c) { session.editPart(id, [c](Part& p) { p.colour = c; }); }) {
-    const Part& p = *session.song().find(id); const juce::String n = text(p.name); for (juce::Component* c : std::initializer_list<juce::Component*> { &nameLabel, &name, &kindLabel, &kind, &colour, &noteLabel, &note, &fileInfo, &up, &down, &remove, &add }) addAndMakeVisible(c); for (juce::Component* c : std::initializer_list<juce::Component*> { &placeLabel, &placeNow, &back, &versionLabel, &version, &everywhere, &counts }) addChildComponent(c); placeNow.place = juce::Justification::centredLeft;
+    const Part& p = *session.song().find(id); const juce::String n = text(p.name); for (juce::Component* c : std::initializer_list<juce::Component*> { &nameLabel, &name, &kindLabel, &kind, &colour, &noteLabel, &note, &fileInfo, &up, &down, &remove, &add }) addAndMakeVisible(c); for (juce::Component* c : std::initializer_list<juce::Component*> { &placeLabel, &placeNow, &back, &versionLabel, &version, &everywhere, &counts, &original }) addChildComponent(c); placeNow.place = juce::Justification::centredLeft;
     prepareText(name, "Name of the part"); prepareText(note, "Note to yourself", "Anything you want to remember"); link(name, [](Part& q) -> std::string& { return q.name; }); link(note, [](Part& q) -> std::string& { return q.label; });
     for (int i = 0; i < roleCount; i++) kind.addItem(startFor((Role) i).label, i + 1); kind.setTitle("Kind of part"); kind.setHasFocusOutline(true); kind.setTooltip("Decides the colour, and which built-in sounds are listed first"); kind.onChange = [this] { const int k = kind.getSelectedId() - 1; if (k >= 0) later([this, k] { session.editPart(id, [k](Part& q) { q.role = (Role) k; }); }); };
-    for (auto* b : { &back, &everywhere, &add, &up, &down, &counts, &remove }) { b->textSize = 14; b->setTitle(b->getButtonText() + ": " + n); }
+    for (auto* b : { &back, &everywhere, &add, &up, &down, &counts, &original, &remove }) { b->textSize = 14; b->setTitle(b->getButtonText() + ": " + n); }
     if (p.isRecording()) {
         const auto one = [&](const char* label, const char* tip, double seconds) { auto b = std::make_unique<Press>(text(label)); b->textSize = 14; b->setTooltip(text(tip)); b->onClick = [this, seconds] { const double r = session.song().soundRate().perSecond; nudge(std::abs(seconds) < 1e-9 ? 0 : std::abs(seconds) < 5e-5 ? (seconds < 0 ? -1 : 1) : (int64_t) std::llround(seconds * r)); }; addAndMakeVisible(*b); nudges.push_back(std::move(b)); };
         one("\xe2\x88\x92" "10 ms", "Ten thousandths of a second earlier", -.01); one("\xe2\x88\x92" "1 ms", "One thousandth of a second earlier", -.001); one("\xe2\x88\x92" "1 sample", "The smallest step there is, earlier", -1e-5); one("+1 sample", "The smallest step there is, later", 1e-5); one("+1 ms", "One thousandth of a second later", .001); one("+10 ms", "Ten thousandths of a second later", .01);
         placeLabel.setVisible(true); placeNow.setVisible(true); back.onClick = [this] { session.editPart(id, [](Part& q) { q.source().shift = 0; }); };
         counts.setVisible(true); counts.setTooltip("Switch this off for a recording that holds the same music as other parts, such as a whole band in one file. It is then left out when the stems are added up and compared with the original mix."); counts.onClick = [this] { session.editPart(id, [](Part& q) { q.spare = !q.spare; }); };
+        original.setVisible(session.song().hasStems() && session.song().parts.size() > 1); original.setTooltip("For a recording of the finished song that was taken for a stem. It is then only used to compare with, and no longer plays along. Undo brings it back."); original.onClick = [this] { later([this] { session.useAsOriginal(id); }); };
     }
     if (p.sources.size() > 1) {
         for (size_t i = 0; i < p.sources.size(); i++) { const auto& q = p.sources[i]; version.addItem(q.kind == Source::Kind::sound ? text("Built-in: ") + recipeFor(q.sound).name : text(q.label.empty() ? q.file : q.label), (int) i + 1); }
@@ -61,7 +62,7 @@ void PartSettings::layOut(Flow& f) {
     f.add(nameLabel, name, 200); f.add(kindLabel, kind, 160); f.add(colour, Swatches::width()); f.add(noteLabel, note, 260); f.line();
     if (placeLabel.isVisible()) { f.add(placeLabel, *nudges[0], nudges[0]->naturalWidth()); for (size_t i = 1; i < nudges.size(); i++) f.add(*nudges[i]); f.add(placeNow, 250); f.add(back); f.line(); }
     if (version.isVisible()) { f.add(versionLabel, version, 240); f.add(everywhere); f.line(); }
-    f.add(add); f.add(counts); f.add(up); f.add(down); f.add(remove); f.line(); f.words(fileInfo, 2);
+    f.add(add); f.add(counts); f.add(original); f.add(up); f.add(down); f.add(remove); f.line(); f.words(fileInfo, 2);
 }
 
 // ---------------------------------------------------------------- the row

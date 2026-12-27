@@ -23,7 +23,7 @@ private:
     void layOut(Flow&); void later(std::function<void()>); void link(juce::TextEditor&, std::function<std::string&(wb::Part&)>); void nudge(int64_t samples); int sectionBar(int by) const;
     Session& session; const int id; int typing = 0, shownSection = -1;
     Words nameLabel, kindLabel, noteLabel, placeLabel, placeNow, versionLabel, fileInfo; juce::TextEditor name, note; juce::ComboBox kind, version; Swatches colour;
-    std::vector<std::unique_ptr<Press>> nudges; Press back { "Back to its own place" }, everywhere { "The same version everywhere" }, add { "Add another version" }, up { "Move up" }, down { "Move down" }, counts { "Counts as a stem" }, remove { "Remove this part" }; std::unique_ptr<juce::FileChooser> chooser;
+    std::vector<std::unique_ptr<Press>> nudges; Press back { "Back to its own place" }, everywhere { "The same version everywhere" }, add { "Add another version" }, up { "Move up" }, down { "Move down" }, counts { "Counts as a stem" }, original { "Use as the original mix" }, remove { "Remove this part" }; std::unique_ptr<juce::FileChooser> chooser;
 };
 
 class PartRow : public juce::Component {

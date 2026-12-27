@@ -220,10 +220,48 @@ double overheard(const std::vector<EarStem>& st, size_t i, const std::vector<int
     return count ? sum / count : 0;
 }
 
+// Is one of the stems really the finished song? Then it holds, at the loudest places, what all the others hold together, and
+// something of nearly each of them: one may be out of line. The same without the voices is the band in one file. A stem that merely doubles another is neither.
+std::pair<int, bool> wholeAmong(const std::vector<EarStem>& st, const std::vector<int64_t>& shift, const std::vector<Heard>& heard, const std::vector<float>& level, double least, double rate, BuildControl* control) {
+    std::vector<size_t> in; for (size_t i = 0; i < st.size(); i++) if (st[i].counts && st[i].audio && heard[i].loud > least) in.push_back(i); if (in.size() < 3) return { -1, false };
+    const int size = sizeNear(rate * 2.7), half = size / 2; const Fourier<float> f(size); const int gap = (int) (half / rate * kFrames) + 1; std::vector<std::pair<double, int>> loud; for (int k = 0; k + gap < (int) level.size(); k += gap) { double e = 0; for (int t = k; t < k + gap; t++) e += level[(size_t) t]; loud.push_back({ e, k }); } std::sort(loud.rbegin(), loud.rend());
+    std::vector<int> spots; for (auto& [e, k] : loud) { if (e <= 0 || spots.size() >= 8) break; if (std::all_of(spots.begin(), spots.end(), [&](int x) { return std::abs(x - k) >= gap * 3; })) spots.push_back(k); }
+    const auto voice = [&](size_t i) { return st[i].role == Role::voice || st[i].role == Role::backing; }; const auto n = (size_t) size, h = (size_t) half; int found = -1; bool band = false; double best = .6;
+    using Both = std::array<std::vector<float>, 2>; const auto empty = [&](size_t m) { return Both { std::vector<float>(m), std::vector<float>(m) }; };
+    std::vector<Both> every, unsung; bool anyVoice = false; Both x = empty(n);          // all of them together at each place, and the same without the voices
+    for (int spot : spots) { stopIf(control); Both a = empty(n), b = empty(n); for (size_t j : in) { Reader { *st[j].audio, shift[j], {} }.read((int64_t) (spot * rate / kFrames) - half / 2, size, x[0].data(), x[1].data()); anyVoice = anyVoice || voice(j); for (int c = 0; c < 2; c++) for (size_t t = 0; t < n; t++) { a[c][t] += x[c][t]; if (!voice(j)) b[c][t] += x[c][t]; } } every.push_back(std::move(a)); unsung.push_back(std::move(b)); }
+    for (size_t i : in) {
+        // the finished song is not far from everything else together in loudness, even after mastering
+        double own = 0, rest = 0; for (int k : spots) for (int t = k; t < k + gap; t++) { const float o = (size_t) t < heard[i].level.size() ? heard[i].level[(size_t) t] : 0; own += o; rest += level[(size_t) t] - o; } if (own < rest * .05 || own > rest * 100) continue;
+        // how much later or earlier it is than the others: the same everywhere in the song
+        std::vector<Both> mine, all, bare; std::vector<double> match(h + 1);
+        for (size_t s = 0; s < spots.size(); s++) {
+            stopIf(control); const auto from = (int64_t) (spots[s] * rate / kFrames); Both me = empty(n), sum = every[s], quiet = unsung[s]; Reader { *st[i].audio, shift[i], {} }.read(from, half, me[0].data(), me[1].data());
+            Reader { *st[i].audio, shift[i], {} }.read(from - half / 2, size, x[0].data(), x[1].data()); for (int c = 0; c < 2; c++) for (size_t t = 0; t < n; t++) { sum[c][t] -= x[c][t]; if (!voice(i)) quiet[c][t] -= x[c][t]; }
+            Both p = me, q = sum; f.forward(p[0].data(), p[1].data()); f.forward(q[0].data(), q[1].data()); for (size_t k = 0; k < n; k++) { const float re = q[0][k] * p[0][k] + q[1][k] * p[1][k], im = q[1][k] * p[0][k] - q[0][k] * p[1][k]; q[0][k] = re; q[1][k] = im; } f.backward(q[0].data(), q[1].data()); for (size_t t = 0; t <= h; t++) match[t] += q[0][t];
+            mine.push_back(std::move(me)); all.push_back(std::move(sum)); bare.push_back(std::move(quiet));
+        }
+        const auto at = (size_t) (std::max_element(match.begin(), match.end(), [](double a, double b) { return std::abs(a) < std::abs(b); }) - match.begin());
+        const auto alike = [&](const std::vector<Both>& o) { double w = 0, a = 0, b = 0; for (size_t s = 0; s < spots.size(); s++) for (int c = 0; c < 2; c++) for (size_t t = 0; t < h; t++) { const double u = mine[s][c][t], v = o[s][c][t + at]; w += u * v; a += u * u; b += v * v; } return a > 0 && b > 0 ? w / std::sqrt(a * b) : 0.; };
+        const double fits = alike(all), without = anyVoice ? alike(bare) : 0, most = std::max(fits, without); if (most <= best) continue; const bool noVoice = without > fits + .005;
+        // how much of every other stem is in it: the shares that together come nearest to it
+        std::vector<size_t> others; for (size_t j : in) if (j != i && !(noVoice && voice(j))) others.push_back(j); const size_t m = others.size(); if (m < 2) continue; std::vector<double> A(m * m), B(m), E(m);
+        for (size_t s = 0; s < spots.size(); s++) {
+            stopIf(control); const auto from = (int64_t) (spots[s] * rate / kFrames) - half / 2 + (int64_t) at; std::vector<Both> o; for (size_t j : others) { o.push_back(empty(h)); Reader { *st[j].audio, shift[j], {} }.read(from, half, o.back()[0].data(), o.back()[1].data()); }
+            for (size_t a = 0; a < m; a++) for (int c = 0; c < 2; c++) { double w = 0; for (size_t t = 0; t < h; t++) w += o[a][c][t] * mine[s][c][t]; B[a] += w; for (size_t b = a; b < m; b++) { double v = 0; for (size_t t = 0; t < h; t += 2) v += o[a][c][t] * o[b][c][t]; A[a * m + b] += v * 2; } }
+        }
+        double total = 0; for (size_t a = 0; a < m; a++) { E[a] = A[a * m + a]; total += E[a]; for (size_t b = 0; b < a; b++) A[a * m + b] = A[b * m + a]; } if (total <= 0) continue; for (size_t a = 0; a < m; a++) A[a * m + a] += E[a] * .01 + total * 1e-6;
+        for (size_t a = 0; a < m; a++) for (size_t r = a + 1; r < m; r++) { const double g = A[r * m + a] / A[a * m + a]; for (size_t b = a; b < m; b++) A[r * m + b] -= g * A[a * m + b]; B[r] -= g * B[a]; } for (size_t a = m; a-- > 0;) { for (size_t b = a + 1; b < m; b++) B[a] -= A[a * m + b] * B[b]; B[a] /= A[a * m + a]; }
+        const double top = *std::max_element(B.begin(), B.end()); double held = 0; int parts = 0, audible = 0; for (size_t a = 0; a < m; a++) { const bool in = B[a] > top * .2, heard = E[a] > total * .003; if (in) held += E[a]; audible += heard; parts += in && heard; }
+        if (held > total * .85 && parts > 1 && parts * 3 >= audible * 2) { best = most; found = (int) i; band = noVoice; }
+    }
+    return { found, band };
+}
+
 } // namespace
 
 Findings listen(const EarTask& task, BuildControl* control) {
-    Findings out; out.found = task.find; const double rate = task.rate; const auto& st = task.stems; if (st.empty() || task.seconds < 2) return out; std::vector<Heard> heard(st.size()); Heard original;
+    Findings out; out.found = task.find; const double rate = task.rate; auto st = task.stems; auto mixed = task.original; if (st.empty() || task.seconds < 2) return out; std::vector<Heard> heard(st.size()); Heard original;
     const auto pitched = [](Role r) { return r != Role::drums && r != Role::percussion && r != Role::effects; }; std::atomic<size_t> done { 0 };
     together(st.size() + (task.original ? 1 : 0), [&](size_t i) { if (i < st.size()) { if (st[i].audio) heard[i] = hear(st[i], rate, task.seconds, st[i].counts && pitched(st[i].role), control); } else { EarStem o; o.audio = task.original; original = hear(o, rate, task.seconds, false, control); } if (control) control->percent = (int) (70 * ++done / (st.size() + 1)); });
 
@@ -242,15 +280,20 @@ Findings listen(const EarTask& task, BuildControl* control) {
     if (!(task.find & Song::findPlaces)) return out;
 
     std::vector<Findings::Place> places(st.size()); std::vector<int64_t> shift; for (auto& s : st) shift.push_back(s.shift);
-    if (task.original) {
-        out.compared = true; together(st.size(), [&](size_t i) { if (st[i].audio && heard[i].loud > top * 1e-6) { const Lag l = lagOf(st[i], *task.original, heard[i], original.rise, rate, control); places[i] = { st[i].part, l.late, l.sure > 12 ? std::min(1., l.sure / 40) : 0 }; } });
+    // A finished song among the stems would spoil every comparison. It is told, and the stems are compared with it instead.
+    if (const auto [k, band] = wholeAmong(st, shift, heard, w.level, top * 1e-6, rate, control); k >= 0) {
+        auto& s = st[(size_t) k]; const auto& h = heard[(size_t) k]; out.whole = s.part; out.band = band; s.counts = false; for (size_t t = 0; t < std::min(frames, h.level.size()); t++) w.level[t] = std::max(0.f, w.level[t] - h.level[t]);
+        top = 1e-12; for (size_t i = 0; i < st.size(); i++) if (st[i].counts) top = std::max(top, heard[i].loud); if (!mixed && !band) { mixed = s.audio; original = h; }
+    }
+    if (mixed) {
+        out.compared = true; together(st.size(), [&](size_t i) { if (st[i].audio && heard[i].loud > top * 1e-6) { const Lag l = lagOf(st[i], *mixed, heard[i], original.rise, rate, control); places[i] = { st[i].part, l.late, l.sure > 12 ? std::min(1., l.sure / 40) : 0 }; } });
         for (size_t i = 0; i < st.size(); i++) { if (!places[i].part) continue; if (places[i].sure <= 0) out.unclear++; else shift[i] -= places[i].late; }
         // Only what really brings a stem closer to the original counts. This settles doubts of a sample or two.
         std::vector<size_t> doubt; for (size_t i = 0; i < st.size(); i++) if (places[i].part && places[i].late && places[i].sure > 0) doubt.push_back(i); std::stable_sort(doubt.begin(), doubt.end(), [&](size_t p, size_t q) { return std::abs(places[p].late) < std::abs(places[q].late); });
-        for (size_t i : doubt) { stopIf(control); if (closer(st, i, shift, st[i].shift, *task.original, heard[i], rate)) out.places.push_back(places[i]); else shift[i] = st[i].shift; }
+        for (size_t i : doubt) { stopIf(control); if (closer(st, i, shift, st[i].shift, *mixed, heard[i], rate)) out.places.push_back(places[i]); else shift[i] = st[i].shift; }
         std::stable_sort(out.places.begin(), out.places.end(), [&](auto& p, auto& q) { const auto at = [&](int part) { for (size_t i = 0; i < st.size(); i++) if (st[i].part == part) return i; return st.size(); }; return at(p.part) < at(q.part); });
         // what the stems leave out
-        const int block = 1 << 14; const auto blocks = (int64_t) std::ceil(task.seconds * rate / block); std::vector<double> eo((size_t) blocks), er((size_t) blocks), os((size_t) blocks), ss((size_t) blocks); std::vector<Reader> in; for (size_t i = 0; i < st.size(); i++) if (st[i].counts && st[i].audio) in.push_back({ *st[i].audio, shift[i], {} }); Reader mix { *task.original, 0, {} }; std::vector<float> a((size_t) block), b((size_t) block), c((size_t) block), d((size_t) block), x((size_t) block), y((size_t) block);
+        const int block = 1 << 14; const auto blocks = (int64_t) std::ceil(task.seconds * rate / block); std::vector<double> eo((size_t) blocks), er((size_t) blocks), os((size_t) blocks), ss((size_t) blocks); std::vector<Reader> in; for (size_t i = 0; i < st.size(); i++) if (st[i].counts && st[i].audio) in.push_back({ *st[i].audio, shift[i], {} }); Reader mix { *mixed, 0, {} }; std::vector<float> a((size_t) block), b((size_t) block), c((size_t) block), d((size_t) block), x((size_t) block), y((size_t) block);
         for (int64_t k = 0; k < blocks; k++) { if (k % 16 == 0) stopIf(control); mix.read(k * block, block, a.data(), b.data()); std::fill(c.begin(), c.end(), 0.f); std::fill(d.begin(), d.end(), 0.f); for (auto& r : in) { r.read(k * block, block, x.data(), y.data()); for (size_t i = 0; i < (size_t) block; i++) { c[i] += x[i]; d[i] += y[i]; } } for (size_t i = 0; i < (size_t) block; i++) { const float p = a[i] - c[i], q = b[i] - d[i]; eo[(size_t) k] += a[i] * a[i] + b[i] * b[i]; er[(size_t) k] += p * p + q * q; os[(size_t) k] += a[i] * c[i] + b[i] * d[i]; ss[(size_t) k] += c[i] * c[i] + d[i] * d[i]; } }
         const auto sum = [](auto& v) { return std::accumulate(v.begin(), v.end(), 0.); }; const double O = sum(eo), S = sum(ss), X = sum(os); double R = sum(er); if (O > 0) { const double g = S > 0 ? X / S : 1; if (g > 0 && std::abs(20 * std::log10(g)) > .2 && O - g * X < R * .7) { out.gain = 20 * std::log10(g); for (size_t k = 0; k < er.size(); k++) er[k] = std::max(0., eo[k] - 2 * g * os[k] + g * g * ss[k]); R = sum(er); } out.missing = 10 * std::log10(R / O + 1e-10);
             const double usual = O / (double) blocks; const int join = std::max(1, (int) (4 * rate / block)); std::vector<Findings::Gap> gaps; for (int64_t k = 0; k < blocks; k += join) { double e = 0; int64_t m = std::min<int64_t>(blocks, k + join); for (int64_t i = k; i < m; i++) e += er[(size_t) i]; const double l = 10 * std::log10(e / (double) (m - k) / usual + 1e-10); if (l < std::max(-30., out.missing + 4)) continue; const double from = (double) (k * block) / rate, to = std::min(task.seconds, (double) (m * block) / rate); if (!gaps.empty() && std::abs(gaps.back().to - from) < .01) { gaps.back().to = to; gaps.back().level = std::max(gaps.back().level, l); } else gaps.push_back({ from, to, l }); } std::sort(gaps.begin(), gaps.end(), [](auto& p, auto& q) { return p.level > q.level; }); if (gaps.size() > 4) gaps.resize(4); out.gaps = gaps; }
@@ -285,7 +328,9 @@ std::string describe(const Song& s, const Findings& f) {
         t += f.sureOfSpeed ? ". Please check it with the click." : ". The speed is hard to hear in this song, so please check it with the click.";
     } else if ((f.found & Song::findKey) && s.key.known()) t += "Worked out from the sound: " + s.key.name() + ".";
     else if ((f.found & Song::findSections) && !s.sections.empty()) t += "Worked out from the sound: " + std::to_string(s.sections.size()) + " sections.";
-    if (!f.places.empty()) t += (t.empty() ? "" : " ") + std::to_string(f.places.size()) + (f.places.size() == 1 ? " stem does" : " stems do") + " not line up with the original mix. Open \xe2\x80\x9c" "Check the stems\xe2\x80\x9d to put that right.";
+    if (f.whole && !f.band) { const Part* p = s.find(f.whole); t += (t.empty() ? "" : " ") + std::string("\xe2\x80\x9c") + (p ? p->name : "One stem") + "\xe2\x80\x9d sounds like the finished song, so everything plays twice. Open \xe2\x80\x9c" "Check the stems\xe2\x80\x9d to use it as the original mix."; }
+    else if (f.whole) { const Part* p = s.find(f.whole); t += (t.empty() ? "" : " ") + std::string("\xe2\x80\x9c") + (p ? p->name : "One stem") + "\xe2\x80\x9d sounds like the whole band in one file, so the band plays twice. Open \xe2\x80\x9c" "Check the stems\xe2\x80\x9d to put that right."; }
+    else if (!f.places.empty()) t += (t.empty() ? "" : " ") + std::to_string(f.places.size()) + (f.places.size() == 1 ? " stem does" : " stems do") + " not line up with the original mix. Open \xe2\x80\x9c" "Check the stems\xe2\x80\x9d to put that right.";
     else if (f.compared && f.missing > -32) t += (t.empty() ? "" : " ") + std::string("Added together, the stems leave out ") + missingInWords(f.missing) + " of the original mix. \xe2\x80\x9c" "Check the stems\xe2\x80\x9d shows where.";
     return t;
 }

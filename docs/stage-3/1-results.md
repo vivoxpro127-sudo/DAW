@@ -22,13 +22,22 @@ Drop in the stems of any song, in any style, and the program fills itself: a row
 | Speed, bars, key, sections | Worked out from the sound, and marked with **?** until you say they are right |
 | Speed that drifts, other bars than 4/4 | Works. The bar lines follow the music |
 | Correct everything by hand | Works. **Tap along** and a **Click** help |
-| Compare with the original mix | Works, at the same place in the song |
+| Compare with the original mix | Works, at the same place in the song. It can come with the stems or later. If it was taken for a stem, **Check the stems** notices and puts it right with one press (since 0.3.1) |
 | What the stems are missing | **Check the stems** says how much, and where. **Hear what is missing** plays it. **Add what is missing as a part** keeps it |
 | Originals never changed | They are copied into the song's folder exactly, and compared by fingerprint |
 | Volume, left to right, mute, solo, repeat a section | Works |
 | Export | The whole song, each part, notes and song file, for the whole song, one section or any bars. 16, 24 or 32 bits, ZIP or folder, with a report of the sources |
 | Pack a song for another computer | In **Save files** |
 | Room for splitting a mix into stems later | Yes. Each part can hold several versions of its recording |
+
+## Changed in 0.3.1
+
+You had loaded the original mix, and the program said it had none. Two faults could cause that:
+
+- **A mix named only after its song was taken for one more stem.** It then played on top of the others. The program now knows it by the song's title, and otherwise by its sound: a file that holds what all the stems hold together is the finished song.
+- **A mix that could not be used was forgotten too soon.** If its sample rate differed from the stems, or it was an MP3, the message about it disappeared after some seconds. It now stays, and **Check the stems** repeats the reason.
+
+New buttons: **Choose the original mix** and **Use it as the original mix** in **Check the stems**, and **Use as the original mix** under **More** of each stem. Nothing about the sound of a song has changed.
 
 ## Extras, because you use stems from two places
 
@@ -73,8 +82,8 @@ Expect your laptop to need roughly two to four times as long. This is an estimat
 
 ## How it was checked
 
-- 52 automatic tests of the sound and the files, as Linux and as Windows code.
-- 8 automatic tests that press the real buttons on the real screen, as Linux and as Windows code.
+- 55 automatic tests of the sound and the files, as Linux and as Windows code.
+- 10 automatic tests that press the real buttons on the real screen, as Linux and as Windows code.
 - The Windows program itself, in Wine (software that runs Windows programs on Linux): a ZIP dropped in, played, one late stem lined up, everything saved. **Each saved part equals the original stem in every sample, and the saved song is exactly their sum.**
 - Highlighter with its real recordings, saved by 0.2.1 and by this version: all seven files are the same in every sample.
 

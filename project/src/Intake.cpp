@@ -41,20 +41,21 @@ const std::vector<std::pair<Words, int>>& phrases() {
             { "synth", r(Role::synth) }, { "synths", r(Role::synth) }, { "synthesizer", r(Role::synth) }, { "synthesiser", r(Role::synth) }, { "pad", r(Role::synth) }, { "pads", r(Role::synth) }, { "arp", r(Role::synth) }, { "arpeggio", r(Role::synth) }, { "pluck", r(Role::synth) },
             { "sound effects", r(Role::effects) }, { "fx", r(Role::effects) }, { "sfx", r(Role::effects) }, { "effects", r(Role::effects) }, { "atmosphere", r(Role::effects) }, { "ambience", r(Role::effects) }, { "noise", r(Role::effects) },
             { "other", r(Role::other) }, { "others", r(Role::other) }, { "residual", r(Role::other) }, { "remainder", r(Role::other) }, { "misc", r(Role::other) },
-            { "original mix", whole }, { "full mix", whole }, { "full song", whole }, { "stereo mix", whole }, { "original", whole }, { "mix", whole }, { "mixdown", whole }, { "master", whole }, { "mastered", whole }, { "full", whole }, { "complete", whole },
+            { "original mix", whole }, { "full mix", whole }, { "full song", whole }, { "stereo mix", whole }, { "original", whole }, { "mix", whole }, { "mixdown", whole }, { "final", whole }, { "finished", whole }, { "bounce", whole }, { "stereo", whole }, { "remaster", whole }, { "remastered", whole }, { "master", whole }, { "mastered", whole }, { "full", whole }, { "complete", whole },
             { "stem", nothing }, { "stems", nothing } };
         std::vector<std::pair<Words, int>> v; for (auto& p : list) v.push_back({ wordsOf(p.words), p.kind }); std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first.size() > b.first.size(); }); return v;
     }();
     return all;
 }
 
-struct Reading { std::vector<std::pair<int, size_t>> found; Words matched; };          // which kinds, and where
+struct Reading { std::vector<std::pair<int, size_t>> found; bool other = false; };       // which kinds, and where. Other: there are also words that name no part
 Reading read(const Words& w) {
     Reading r; std::vector<bool> used(w.size(), false);
     for (auto& [p, kind] : phrases()) for (size_t i = 0; i + p.size() <= w.size(); i++) {
         bool same = true; for (size_t k = 0; k < p.size() && same; k++) same = !used[i + k] && w[i + k] == p[k]; if (!same) continue;
         for (size_t k = 0; k < p.size(); k++) used[i + k] = true; if (kind != nothing) r.found.push_back({ kind, i });
     }
+    r.other = std::find(used.begin(), used.end(), false) != used.end();
     // "drums mix" is the drums, not the mix
     if (std::any_of(r.found.begin(), r.found.end(), [](auto& x) { return x.first < whole || x.first == band; })) std::erase_if(r.found, [](auto& x) { return x.first == whole; });
     std::stable_sort(r.found.begin(), r.found.end(), [](auto& a, auto& b) { return a.second < b.second; }); return r;
@@ -79,7 +80,11 @@ std::string stemOf(const std::string& n) { const auto i = n.rfind('.'); return i
 
 int placeOf(Role r) { static const Role order[] = { Role::voice, Role::backing, Role::drums, Role::percussion, Role::bass, Role::guitar, Role::keys, Role::synth, Role::strings, Role::brass, Role::woodwind, Role::lead, Role::effects, Role::other }; return (int) (std::find(std::begin(order), std::end(order), r) - order); }
 
-std::vector<Known> recognise(const std::vector<std::string>& paths) {
+// the words of a title: "Blue Harbor (1)" and "Blue_Harbor stems" are the same song
+static Words plain(Words w) { std::erase_if(w, [](auto& x) { return numbersOnly({ x }) || x == "stem" || x == "stems"; }); return w; }
+bool sameTitle(const std::string& a, const std::string& b) { const Words x = plain(wordsOf(a)); return x == plain(wordsOf(b)) && read(x).other; }
+
+std::vector<Known> recognise(const std::vector<std::string>& paths, const std::string& title) {
     std::vector<Known> out(paths.size()); std::vector<size_t> named; std::vector<Words> words(paths.size());
     for (size_t i = 0; i < paths.size(); i++) {
         const std::string p = lower(paths[i]), name = lastPart(p), end = endingOf(name); Known& k = out[i];
@@ -117,6 +122,13 @@ std::vector<Known> recognise(const std::vector<std::string>& paths) {
         if (kind == band) { if (k.what == What::stem) { k.what = What::band; k.name = "Instrumental"; } else k.name = "Notes"; continue; }
         k.role = (Role) kind; const size_t at = r.found.back().second; const bool simple = rest.size() <= 4 && kinds(r) == 1;
         if (simple) k.name = shown(rest); else { for (auto& [p, kd] : phrases()) if (kd == kind && at + p.size() <= rest.size() && std::equal(p.begin(), p.end(), rest.begin() + (std::ptrdiff_t) at)) { k.name = shown(p); break; } }
+    }
+    // No finished song yet? One file named after the song, or the only one that is nothing else in a complete set of stems, is it.
+    // Where names do not help, the sound settles it later (Findings::whole).
+    if (std::none_of(out.begin(), out.end(), [](auto& k) { return k.what == What::whole; })) {
+        std::vector<size_t> unsure; int stems = 0; bool complete = false; std::set<Words> titles;
+        if (const Words t = plain(wordsOf(title)); !t.empty()) titles.insert(t); for (size_t i : named) { std::string p = paths[i]; for (auto at = p.rfind('/'); at != std::string::npos; at = p.rfind('/')) { p.resize(at); if (const Words t = plain(wordsOf(titleFrom(lastPart(p)))); !t.empty()) titles.insert(t); } if (out[i].what != What::stem && out[i].what != What::band) continue; if (!out[i].sure) unsure.push_back(i); else { stems++; complete = complete || out[i].what == What::band || out[i].role == Role::other; } }
+        std::vector<size_t> is; for (size_t i : unsure) if (titles.count(plain(words[i]))) is.push_back(i); if (is.empty()) for (size_t i : named) if ((out[i].what == What::stem || out[i].what == What::band) && out[i].sure && sameTitle(stemOf(lastPart(paths[i])), title)) { is.push_back(i); stems--; } if (is.empty() && unsure.size() == 1 && stems >= 3 && complete) is = unsure; if (is.size() == 1 && stems >= 2) { auto& k = out[is[0]]; k.what = What::whole; k.name = "Original mix"; }
     }
     // The same names again in another folder: another split of the same song.
     std::map<std::string, std::vector<size_t>> folders; for (size_t i : named) if (out[i].what == What::stem || out[i].what == What::band) { const auto cut = paths[i].find_last_of('/'); folders[cut == std::string::npos ? "" : paths[i].substr(0, cut)].push_back(i); }
