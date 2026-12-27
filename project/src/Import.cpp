@@ -1,6 +1,7 @@
 #include "Import.h"
 #include "Detect.h"
 #include "Fingerprint.h"
+#include "Studio.h"
 
 #include <mutex>
 #include <set>
@@ -79,6 +80,7 @@ std::vector<Arrived> bringIn(const fs::path& folder, Song& s, std::vector<const 
 struct Tracks { std::string name; Role role; bool sure; std::vector<Note> notes; };
 
 void attachNotes(Song& s, const Delivery& d, bool fresh, std::vector<std::string>& messages, const std::vector<std::string>& voiceWords) {
+    const bool sung = std::any_of(s.parts.begin(), s.parts.end(), [](auto& p) { return p.isVoice() && p.isRecording(); });
     struct Read { const Delivery::Item* item; NoteFile file; size_t notes = 0; double fits = 0; }; std::vector<Read> files; const bool stems = s.hasStems();
     for (auto& i : d.items) if (i.known.what == What::notes) try {
         const std::string t = contents(i); Read r { &i, readNoteFile({ t.begin(), t.end() }) }; std::vector<Note> all; for (auto& k : r.file.tracks) all.insert(all.end(), k.notes.begin(), k.notes.end()); r.notes = all.size(); r.fits = onTheBeat(all); if (r.notes) files.push_back(std::move(r)); else messages.push_back(quoted(nameOf(i)) + " holds no notes.");
@@ -99,12 +101,12 @@ void attachNotes(Song& s, const Delivery& d, bool fresh, std::vector<std::string
     std::map<int, std::vector<Note>> for_;           // stems by number
     std::vector<Tracks> left; int attached = 0;
     for (auto& t : tracks) {
-        Part* to = nullptr; std::vector<Part*> same; for (auto& p : s.parts) if (p.isRecording() && !p.spare) { if (lower(p.name) == lower(t.name) && (!to)) to = &p; if (p.role == t.role && t.role != Role::other) same.push_back(&p); }
+        Part* to = nullptr; std::vector<Part*> same; if (stems) for (auto& p : s.parts) if (p.isRecording() && !p.spare) { if (lower(p.name) == lower(t.name) && (!to)) to = &p; if (p.role == t.role && t.role != Role::other) same.push_back(&p); }
         if (!to && !same.empty()) { for (auto* p : same) if (!for_.count(p->id)) { to = p; break; } if (!to && same.size() == 1) to = same[0]; if (to && same.size() > 1 && t.sure == false) to = nullptr; }
         if (to && (!to->notes || for_.count(to->id))) { auto& v = for_[to->id]; v.insert(v.end(), t.notes.begin(), t.notes.end()); attached++; } else left.push_back(t);
     }
     for (auto& [id, v] : for_) s.find(id)->notes = makeNotes(v);
-    for (auto& t : left) { const auto& d0 = startFor(t.role); Part p; p.id = s.newId(); p.name = t.name; p.role = t.role; p.volume = d0.volume; p.pump = stems ? 0 : d0.pump; p.space = stems ? 0 : d0.space; p.muted = stems; p.notes = makeNotes(t.notes); p.source().sound = p.isVoice() ? "voice-guide" : styles()[0].soundFor(t.role); s.parts.push_back(std::move(p)); }
+    for (auto& t : left) { const auto& d0 = startFor(t.role); Part p; p.id = s.newId(); p.name = t.name; p.role = t.role; p.volume = d0.volume; p.pump = stems ? 0 : d0.pump; p.space = stems ? 0 : d0.space; p.muted = stems || (sung && p.isVoice()); p.notes = makeNotes(t.notes); p.source().sound = p.isVoice() ? "voice-guide" : styles()[0].soundFor(t.role); s.parts.push_back(std::move(p)); }
     if (stems && attached) messages.push_back("Notes were found for " + std::to_string(for_.size()) + (for_.size() == 1 ? " stem" : " stems") + ".");
     if (stems && !left.empty()) { std::vector<std::string> n; for (auto& t : left) n.push_back(t.name); if (n.size() > 6) { const auto more = n.size() - 5; n.resize(5); n.push_back(std::to_string(more) + " more"); } messages.push_back("No stem matches the notes for " + listOf(n) + ", so they became parts of their own, played by built-in sounds. They are muted for now."); }
     s.seconds = std::max(s.seconds, stems ? 0. : std::ceil(s.notesEnd() + 2));
@@ -119,33 +121,43 @@ void useAnalysis(Song& s, const Delivery& d) {
     } catch (const std::exception&) {}          // only a help: the program can also listen for itself
 }
 
+bool addVersion(Part& p, Source q, const std::string& label) {
+    for (auto& x : p.sources) if (x.fingerprint == q.fingerprint) return false; if (p.source().label.empty()) p.source().label = "First version";
+    q.label = label; q.ownLevel = !p.isRecording() || p.source().ownLevel; p.sources.push_back(q); return true;
+}
+
 std::string setName(const std::string& folder, int set) { return lower(folder).find("finer") != std::string::npos ? "Finer split" : folder.empty() ? "Set " + std::to_string(set + 1) : folder; }
 
 void bring(const fs::path& folder, Song& s, const Delivery& d, bool fresh, std::vector<std::string>& messages, const Say& say, BuildControl* control, const std::vector<std::string>& voiceWords) {
     std::vector<const Delivery::Item*> sounds; std::vector<std::string> lossy, unknown;
-    for (auto& i : d.items) switch (i.known.what) { case What::stem: case What::band: case What::whole: sounds.push_back(&i); break; case What::lossy: lossy.push_back(quoted(nameOf(i))); break; case What::unknown: unknown.push_back(quoted(nameOf(i))); break; default: break; }
-    std::stable_sort(sounds.begin(), sounds.end(), [](auto* a, auto* b) { const auto rank = [](const Known& k) { return k.what == What::whole ? 1000 : k.set * 100 + (k.what == What::band ? 50 : placeOf(k.role)); }; return rank(a->known) < rank(b->known); });
+    for (auto& i : d.items) switch (i.known.what) { case What::stem: case What::band: case What::bandToCompare: case What::whole: sounds.push_back(&i); break; case What::lossy: lossy.push_back(quoted(nameOf(i))); break; case What::unknown: unknown.push_back(quoted(nameOf(i))); break; default: break; }
+    std::stable_sort(sounds.begin(), sounds.end(), [](auto* a, auto* b) { const auto rank = [](const Known& k) { return k.what == What::whole || k.what == What::bandToCompare ? 1000 : k.set * 100 + (k.what == What::band ? 50 : placeOf(k.role)); }; return rank(a->known) < rank(b->known); });
     const auto shorten = [](std::vector<std::string>& v) { if (v.size() > 5) { const auto more = v.size() - 4; v.resize(4); v.push_back(std::to_string(more) + " more"); } }; const size_t lossyCount = lossy.size(); shorten(lossy); shorten(unknown);
     if (lossyCount) messages.push_back(listOf(lossy) + (lossyCount == 1 ? " was" : " were") + " left out. MP3 and similar files have lost quality, and this program never uses them. Please download or export WAV instead.");
     if (!unknown.empty()) messages.push_back("Not used, because the program does not know what to do with them: " + listOf(unknown) + ".");
 
     auto arrived = bringIn(folder, s, sounds, messages, say, control); std::erase_if(arrived, [](auto& a) { return !a.trouble.empty(); });
     if (!sounds.empty() && arrived.empty()) { std::string t = "None of the recordings could be used."; for (auto& m : messages) t += "\n" + m; throw FileError(t); }
-    const bool anyStem = std::any_of(arrived.begin(), arrived.end(), [](auto& a) { return a.item->known.what != What::whole; }), had = s.hasStems() || !s.parts.empty(); const int bands = (int) std::count_if(arrived.begin(), arrived.end(), [](auto& a) { return a.item->known.what == What::stem && !Part { .role = a.item->known.role }.isVoice(); });
+    const auto isStem = [](const Known& k) { return k.what == What::stem || k.what == What::band; };
+    // notes with sung recordings at most: the band is played by built-in sounds, and the recordings are matched to it
+    const bool ownBand = !arrived.empty() && (fresh ? d.count(What::notes) > 0 && std::none_of(arrived.begin(), arrived.end(), [&](auto& a) { return a.item->known.what == What::stem && a.item->known.role != Role::voice && a.item->known.role != Role::backing; }) : !s.hasStems() && std::any_of(s.parts.begin(), s.parts.end(), [](auto& p) { return p.playsSounds(); }));
+    const bool anyStem = std::any_of(arrived.begin(), arrived.end(), [&](auto& a) { return isStem(a.item->known); }), had = ownBand || !s.parts.empty(); const int bands = (int) std::count_if(arrived.begin(), arrived.end(), [](auto& a) { return a.item->known.what == What::stem && a.item->known.role != Role::voice && a.item->known.role != Role::backing; });
     const size_t before = s.parts.size(); std::map<int, std::set<std::string>> names; for (auto& a : arrived) names[a.item->known.set].insert(a.item->known.name);
     for (auto& a : arrived) {
-        const Known& k = a.item->known;
-        if (k.what == What::whole && (anyStem || had)) { if (s.hasOriginal && !fresh) messages.push_back(quoted(nameOf(*a.item)) + " is now the original mix to compare with. Undo brings the earlier one back."); else if (s.hasOriginal) { messages.push_back(quoted(nameOf(*a.item)) + " was left out, because there is already an original mix."); continue; } s.original = a.source; s.hasOriginal = s.originalIsWhole = true; s.matchOriginal = false; s.toFind |= Song::findPlaces; continue; }
+        const Known& k = a.item->known; const bool toCompare = k.what == What::bandToCompare || (k.what == What::band && ownBand && fresh);
+        if (Part* p = k.part ? s.find(k.part) : nullptr) { if (addVersion(*p, a.source, textFrom(pathFrom(nameOf(*a.item)).stem()))) { p->chosen = (int) p->sources.size() - 1; p->picks.clear(); } else messages.push_back(quoted(nameOf(*a.item)) + " is already one of the versions of " + p->name + "."); continue; }
+        if (toCompare || (k.what == What::whole && (anyStem || had))) { if (s.hasOriginal && !fresh) messages.push_back(quoted(nameOf(*a.item)) + " is now the original mix to compare with. Undo brings the earlier one back."); else if (s.hasOriginal) { messages.push_back(quoted(nameOf(*a.item)) + " was left out, because there is already an original mix."); continue; } s.original = a.source; s.hasOriginal = true; s.originalIsWhole = !toCompare; s.matchOriginal = ownBand || toCompare; continue; }
         const bool band = k.what == What::band && bands > 0; const int set = fresh ? k.set : k.set; Part* same = nullptr;
         // the same stem again, from another split of the song: a second version of the same part
         bool rest = false; if (set > 0 && k.role == Role::other) for (auto& n : names[set]) if (!names[0].count(n)) rest = true;         // "other" means less in a split that also has a guitar and a piano
         if ((set > 0 || !fresh) && !rest) for (size_t i = 0; i < s.parts.size(); i++) if (s.parts[i].isRecording() && s.parts[i].source().ownLevel && lower(s.parts[i].name) == lower(k.name) && (set > 0 || i < before)) same = &s.parts[i];
         if (same) { if (std::any_of(same->sources.begin(), same->sources.end(), [&](auto& q) { return q.fingerprint == a.source.fingerprint; })) { messages.push_back(quoted(nameOf(*a.item)) + " is already in this song."); continue; } if (same->source().label.empty()) same->source().label = "First version"; Source q = a.source; q.label = set > 0 ? setName(k.from, set) : quoted(nameOf(*a.item)).substr(3, nameOf(*a.item).size()); same->sources.push_back(q); if (set == 0) messages.push_back(quoted(nameOf(*a.item)) + " was added as another version of " + same->name + ". Choose between them in that part\xe2\x80\x99s menu."); continue; }
-        Part p; p.id = s.newId(); p.name = k.name; p.role = k.role; p.source() = a.source; if (set > 0) { p.name = (rest ? "Rest" : k.name) + " (finer)"; p.muted = p.spare = true; } if (band) p.muted = p.spare = true; s.parts.push_back(std::move(p));
+        Part p; p.id = s.newId(); p.name = k.name; p.role = k.role; p.source() = a.source; if (ownBand) { p.source().ownLevel = false; p.volume = startFor(p.role).volume; } if (set > 0) { p.name = (rest ? "Rest" : k.name) + " (finer)"; p.muted = p.spare = true; } if (band) p.muted = p.spare = true; s.parts.push_back(std::move(p));
     }
-    if (fresh && anyStem) { s.compressors = s.finish = false; } if (s.hasStems()) s.toFind |= fresh ? Song::findAll : Song::findPlaces; if (fresh && !anyStem && !arrived.empty()) { s.compressors = s.finish = false; messages.push_back("Only a finished mix was found, so it became a single part. Splitting it into stems is not something the program does yet."); }
+    if (fresh && anyStem && !ownBand) { s.compressors = s.finish = false; } if (s.hasStems()) s.toFind |= fresh ? Song::findAll : Song::findPlaces; if (fresh && !anyStem && !arrived.empty()) { s.compressors = s.finish = false; messages.push_back("Only a finished mix was found, so it became a single part. Splitting it into stems is not something the program does yet."); }
     if (std::vector<std::string> spare; true) { for (size_t i = before; i < s.parts.size(); i++) if (s.parts[i].spare) spare.push_back(s.parts[i].name); if (!spare.empty()) messages.push_back(listOf(spare) + (spare.size() == 1 ? " holds" : " hold") + " the same music as other stems, so " + (spare.size() == 1 ? "it starts" : "they start") + " muted."); }
     attachNotes(s, d, fresh, messages, voiceWords); if (fresh) useAnalysis(s, d);
+    if (ownBand && !fresh) for (size_t i = before; i < s.parts.size(); i++) if (s.parts[i].isVoice()) for (size_t j = 0; j < before; j++) if (s.parts[j].isVoice() && s.parts[j].playsSounds()) s.parts[j].muted = true;
     std::stable_sort(s.parts.begin() + (std::ptrdiff_t) before, s.parts.end(), [](auto& a, auto& b) { const auto rank = [](const Part& p) { return (p.isRecording() ? 0 : 1000) + (p.spare ? 100 : 0) + placeOf(p.role); }; return rank(a) < rank(b); });
     if (s.parts.empty() && !s.hasOriginal) throw FileError("Nothing in there can be used.");
 }
@@ -192,8 +204,21 @@ Added importInto(const fs::path& folder, const Song& s, const Delivery& d, const
 
 Added importVersion(const fs::path& folder, const Song& s, int part, const fs::path& file, BuildControl* control) {
     Added a { s, {} }; Part* p = a.song.find(part); if (!p) throw FileError("That part is no longer there."); std::error_code e; Delivery::Item i { textFrom(file.filename()), file, false, {}, (uint64_t) fs::file_size(file, e), {} };
-    auto v = bringIn(folder, a.song, { &i }, a.messages, {}, control); if (!v[0].trouble.empty()) throw FileError(v[0].trouble); Source q = v[0].source; for (auto& x : p->sources) if (x.fingerprint == q.fingerprint) throw FileError("That recording is already one of this part\xe2\x80\x99s versions.");
-    if (p->source().label.empty()) p->source().label = "First version"; q.label = textFrom(file.stem()); q.ownLevel = !p->isRecording() || p->source().ownLevel; p->sources.push_back(q); p->chosen = (int) p->sources.size() - 1; p->picks.clear(); a.song.toFind |= Song::findPlaces; return a;
+    auto v = bringIn(folder, a.song, { &i }, a.messages, {}, control); if (!v[0].trouble.empty()) throw FileError(v[0].trouble); Source q = v[0].source; if (!addVersion(*p, q, textFrom(file.stem()))) throw FileError("That recording is already one of this part\xe2\x80\x99s versions.");
+    p->chosen = (int) p->sources.size() - 1; p->picks.clear(); a.song.toFind |= Song::findPlaces; return a;
+}
+
+Added addLeftOut(const fs::path& folder, const Song& s, Studio& studio, BuildControl* control) {
+    if (!s.hasOriginal || !s.originalIsWhole) throw FileError("This needs the original mix.");
+    const Listening missing { .missing = true }; MixPlan plan; plan.rate = s.soundRate(); plan.seconds = s.seconds; plan.compressors = false; plan.tail = 0;
+    const auto get = [&](const AudioRecipe& r) { auto a = studio.waitFor(r, control); if (!a.audio) throw FileError(a.trouble); return a.audio; };
+    { Take t; t.audio = get(recipeOfOriginal(s, folder)); t.shift = s.original.shift; plan.parts.push_back({ { t }, {} }); }
+    for (auto& p : s.parts) if (countsAsStem(p)) { const Part q = asStem(p); std::map<int, Audio> ready; for (int k : q.used()) ready[k] = get(recipeOf(s, q, k, folder)); plan.parts.push_back({ takesFor(s, q, [&](int k) { return ready[k]; }), stripFor(s, q, missing) }); }
+    const Rendered r = renderMix(plan, -1, control); const auto frames = (int64_t) r.left.size(); const fs::path into = folder / "Originals"; std::error_code e; std::string name = "What the stems leave out.wav"; for (int i = 2; fs::exists(into / pathFrom(name), e); i++) name = "What the stems leave out " + std::to_string(i) + ".wav";
+    const fs::path to = into / pathFrom(name), half = into / "arriving left out.new"; { std::ofstream f(half, std::ios::binary | std::ios::trunc); WavWriter w([&](const uint8_t* d, size_t n) { f.write((const char*) d, (std::streamsize) n); }, plan.rate.perSecond, Depth::bits32, frames); w.write(r.left.data(), r.right.data(), (int) frames); w.close(); f.close(); if (!f) { fs::remove(half, e); throw FileError("There is not enough free space for this."); } }
+    fs::rename(half, to, e); if (e) throw FileError("The recording could not be put into the project.");
+    Added a { s, {} }; Part p; p.id = a.song.newId(); p.name = "Left out"; p.role = Role::other; p.label = "What the original mix has and the other stems have not"; auto& q = p.source(); q.kind = Source::Kind::recording; q.file = name; q.fingerprint = fingerprint(to); q.ownLevel = true; const double loud = loudness(r.left.data(), r.right.data(), (int) frames, plan.rate); q.measured = loud > -69; q.loudness = q.measured ? roundHalfUp(loud * 10) / 10 : 0;
+    a.song.parts.push_back(std::move(p)); return a;
 }
 
 } // namespace wb

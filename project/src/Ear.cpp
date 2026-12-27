@@ -238,4 +238,30 @@ Findings listen(const EarTask& task, BuildControl* control) {
     if (control) control->percent = 100; return out;
 }
 
+void takeIn(Song& s, const Findings& f) {
+    const int now = s.toFind & f.found;
+    if (now & Song::findSpeed) { s.moveBars(f.timing); s.guessedSpeed = true; }
+    if (now & Song::findKey) { if (f.key.known()) { s.key = f.key; s.guessedKey = true; } }
+    if ((now & Song::findSections) && !f.sections.empty()) {
+        s.sections.clear(); for (auto& x : f.sections) { const int b = f.timing == s.timing || x.bar <= 0 ? x.bar : s.nearestBar(f.timing.secondsOfBar(x.bar)); if (s.sections.empty() || b > s.sections.back().bar) s.sections.push_back({ b, x.name }); }
+        s.guessedSections = true;
+    }
+    s.toFind &= ~f.found;
+}
+
+std::string missingInWords(double m) { return m < -45 ? "nothing that can be heard" : m < -32 ? "almost nothing" : m < -22 ? "a little" : m < -14 ? "a noticeable part" : "a large part"; }
+
+std::string describe(const Song& s, const Findings& f) {
+    std::string t; const auto number = [](double v, int digits) { char b[32]; std::snprintf(b, sizeof b, "%.*f", std::abs(v - std::round(v)) < .005 ? 0 : digits, v); return std::string(b); };
+    if (f.found & Song::findSpeed) {
+        t += "Worked out from the sound: " + std::string(s.timing.steady() ? "" : "about ") + number(s.timing.feltSpeed(), s.timing.steady() ? 2 : 0) + " beats a minute" + (s.timing.steady() ? "" : ", drifting a little") + ", " + std::to_string(s.timing.at(0).beats) + "/" + std::to_string(s.timing.at(0).unit);
+        if ((f.found & Song::findKey) && s.key.known()) t += ", " + s.key.name(); if ((f.found & Song::findSections) && !s.sections.empty()) t += ", " + std::to_string(s.sections.size()) + " sections";
+        t += f.sureOfSpeed ? ". Please check it with the click." : ". The speed is hard to hear in this song, so please check it with the click.";
+    } else if ((f.found & Song::findKey) && s.key.known()) t += "Worked out from the sound: " + s.key.name() + ".";
+    else if ((f.found & Song::findSections) && !s.sections.empty()) t += "Worked out from the sound: " + std::to_string(s.sections.size()) + " sections.";
+    if (!f.places.empty()) t += (t.empty() ? "" : " ") + std::to_string(f.places.size()) + (f.places.size() == 1 ? " stem does" : " stems do") + " not line up with the original mix. Open \xe2\x80\x9c" "Check the stems\xe2\x80\x9d to put that right.";
+    else if (f.compared && f.missing > -32) t += (t.empty() ? "" : " ") + std::string("Added together, the stems leave out ") + missingInWords(f.missing) + " of the original mix. \xe2\x80\x9c" "Check the stems\xe2\x80\x9d shows where.";
+    return t;
+}
+
 } // namespace wb

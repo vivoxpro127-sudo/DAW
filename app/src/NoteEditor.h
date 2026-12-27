@@ -1,11 +1,8 @@
 // The note editor under a part: a grid of bars, with the notes drawn on it.
 #pragma once
-#include "Look.h"
-#include "Session.h"
+#include "Timeline.h"
 
 #include <set>
-
-juce::Colour partColour(const wb::Part&);
 
 class NoteEditor : public juce::Component {
 public:
@@ -31,8 +28,11 @@ private:
     void setRange(); void showChosen(); void go(int bars);
     int rows() const { return isDrums ? (int) lanes.size() : high - low + 1; }
     double width() const { return grid.getWidth(); } double height() const { return grid.getHeight(); }
-    double xOf(double step) const { return gutter + (step - firstBar * 16) / (bars * 16) * (width() - gutter); }
-    double stepAt(double x) const { return (x - gutter) / (width() - gutter) * bars * 16 + firstBar * 16; }
+    const wb::Timing& timing() const { return session.song().timing; }
+    double firstStep() const { return timing().stepOfBar(firstBar); } double stepsShown() const { return timing().stepOfBar(firstBar + bars) - firstStep(); }
+    double xOf(double step) const { return gutter + (step - firstStep()) / stepsShown() * (width() - gutter); }
+    double stepAt(double x) const { return (x - gutter) / (width() - gutter) * stepsShown() + firstStep(); }
+    void countBars();
     int rowOf(double pitch) const; double yOf(double pitch) const { return rowOf(pitch) * height() / rows(); }
     int rowAt(double y) const { return (int) wb::clampTo(std::floor(y / height() * rows()), 0, rows() - 1); }
     double pitchAt(double y) const;
@@ -43,7 +43,7 @@ private:
     static constexpr double gutter = 58;
     Session& session; const int id; const bool isDrums, isVoice;
     std::vector<wb::Note> notes; std::set<uint32_t> chosen;     // a working copy, handed to the song when a change is finished
-    std::vector<wb::Drum> lanes; int low = 48, high = 72, bars = 4, firstBar = 0, totalBars = 1; bool snap = true;
+    std::vector<wb::Drum> lanes; int low = 48, high = 72, bars = 4, firstBar = 0, lowestBar = 0, totalBars = 1; bool snap = true;
     struct Drag { juce::Point<float> from; bool edge = false, moved = false; uint32_t tag = 0; std::map<uint32_t, wb::Note> was; };
     std::optional<Drag> drag; std::optional<juce::Rectangle<float>> band; juce::Point<float> bandFrom; int wordGesture = 0;
 

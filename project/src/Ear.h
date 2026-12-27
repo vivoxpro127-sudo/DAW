@@ -28,4 +28,10 @@ struct Findings {
 };
 Findings listen(const EarTask&, BuildControl* = nullptr);       // may take a while. Uses several processor cores; throws BuildCancelled
 
+// Puts what was found into the song, as far as the song still asks for it (Song::toFind).
+void takeIn(Song&, const Findings&);
+// The same in plain words, for the message line.
+std::string describe(const Song&, const Findings&);
+std::string missingInWords(double missing);                     // "almost nothing", "a little"...
+
 } // namespace wb

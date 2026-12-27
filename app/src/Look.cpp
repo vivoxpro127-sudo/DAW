@@ -111,3 +111,14 @@ void Words::paint(juce::Graphics& g) { wrapped(*this, getWidth()).draw(g, getLoc
 void prepareSlider(juce::Slider& s, const juce::String& name, double lo, double hi, double step) {
     s.setSliderStyle(juce::Slider::LinearHorizontal); s.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0); s.setRange(lo, hi, step); s.setTitle(name); s.setWantsKeyboardFocus(true); s.setHasFocusOutline(true); s.setScrollWheelEnabled(false); s.setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
+
+juce::Rectangle<int> Flow::next(int w, int h) { w = std::min(w, area.getWidth()); if (x > 0 && x + w > area.getWidth()) line(gap); const juce::Rectangle<int> r(area.getX() + x, area.getY() + y, w, h); x += w + gap; tall = std::max(tall, h); return r; }
+void Flow::add(juce::Component& c, int w, int h) { if (!c.isVisible()) return; const auto r = next(w, h); if (place) c.setBounds(r); }
+void Flow::add(Words& label, juce::Component& c, int w, int h) {
+    if (!c.isVisible()) return; const int l = widthOf(label.font, label.words) + 4; auto r = next(l + 6 + w, h); if (place) { const int room = std::min(l, std::max(r.getWidth() / 2, r.getWidth() - 6 - w)); label.place = juce::Justification::centredLeft; label.setBounds(r.removeFromLeft(room)); r.removeFromLeft(6); c.setBounds(r); }
+    x += 6;
+}
+void Flow::words(Words& w, int after) { if (!w.isVisible() || w.words.isEmpty()) return; if (x > 0) line(); const int h = w.heightFor(area.getWidth()); if (place) w.setBounds(area.getX(), area.getY() + y, area.getWidth(), h); y += h + after; }
+void Flow::line(int extra) { if (x == 0 && tall == 0) return; y += tall + extra; x = tall = 0; }
+
+void prepareText(juce::TextEditor& t, const juce::String& name, const juce::String& empty) { t.setFont(lettering(15, Weight::strong)); t.setTitle(name); t.setIndents(10, 9); t.setSelectAllWhenFocused(true); if (empty.isNotEmpty()) t.setTextToShowWhenEmpty(empty, Colours::now().dim); }

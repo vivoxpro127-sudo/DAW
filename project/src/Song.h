@@ -56,6 +56,7 @@ struct Part {
     std::vector<int> used() const;          // every version that is heard somewhere, the chosen one first
     int sourceAt(int bar) const;
     void pick(int fromBar, int toBar, int source);          // plays this version in these bars only
+    void useSound(const std::string& sound);                // plays its notes with a built-in sound, as loud as the recording it stands in for
     bool operator==(const Part&) const;
 };
 
@@ -87,6 +88,14 @@ struct Song {
     double bar() const { return timing.changes()[0].steps() * step(); }
     int bars() const { return std::max(1, timing.barAt(seconds - .001) + 1); }
     bool hasStems() const;                                  // recordings that play at their own level
+    bool hasRecordings() const;                             // any at all, the original included
+    int nearestBar(double seconds) const;
+    // Corrects where the bars are. Everything stays at its moment: notes keep sounding when they did, sections go to the nearest bar.
+    void moveBars(const Timing&);
+    // Plays faster or slower. Only for songs without recordings, because a recording's speed cannot be changed.
+    void setSpeed(const Timing&);
+    // Only this stretch, as a song of its own: notes, bars and sections counted from its start, recordings played from their middle.
+    Song cut(double from, double to) const;
     std::vector<Section> shownSections() const;             // one every 8 bars if the song has none
     int sectionAt(double seconds) const;
     double sectionStart(int) const, sectionEnd(int) const;

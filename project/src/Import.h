@@ -22,4 +22,7 @@ struct Added { Song song; std::vector<std::string> messages; };
 Added importInto(const fs::path& folder, const Song&, const Delivery&, const Say& = {}, BuildControl* = nullptr);      // nothing is saved yet
 Added importVersion(const fs::path& folder, const Song&, int part, const fs::path& file, BuildControl* = nullptr);     // another version of one stem
 
+// What the original mix has and the stems have not, saved exactly as a stem of its own. With it the stems add up to the original.
+Added addLeftOut(const fs::path& folder, const Song&, class Studio&, BuildControl* = nullptr);
+
 } // namespace wb

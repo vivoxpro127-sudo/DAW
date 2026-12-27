@@ -48,6 +48,11 @@ void Part::pick(int from, int to, int k) {
     std::vector<Pick> tidy; for (auto& p : picks) if ((tidy.empty() ? chosen : tidy.back().source) != p.source) tidy.push_back(p); picks = std::move(tidy);
 }
 
+void Part::useSound(const std::string& sound) {
+    for (int i = 0; i < (int) sources.size(); i++) if (sources[(size_t) i].kind == Source::Kind::sound && (i == chosen || isRecording())) { sources[(size_t) i].sound = sound; chosen = i; return; }
+    Source q; q.sound = sound; q.ownLevel = source().ownLevel; q.measured = source().measured; q.loudness = source().loudness; sources.push_back(q); chosen = (int) sources.size() - 1;
+}
+
 std::string Key::name() const { static const char* const flat[] = { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; static const char* const sharp[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B" }; return known() ? std::string(minor ? sharp[tonic] : flat[tonic]) + (minor ? " minor" : " major") : ""; }
 bool keyFrom(const std::string& s, Key& k) {
     if (s.empty()) return false; const char c = s[0] >= 'a' ? (char) (s[0] - 32) : s[0]; static const int at[] = { 9, 11, 0, 2, 4, 5, 7 }; if (c < 'A' || c > 'G') return false; int t = at[c - 'A']; size_t i = 1;
@@ -61,11 +66,31 @@ std::vector<Section> Song::shownSections() const {
     std::vector<Section> s; for (int i = 0; i == 0 || i * 8 < bars(); i++) s.push_back({ i * 8, "Bar " + std::to_string(i * 8 + 1) }); return s;
 }
 int Song::sectionAt(double at) const { const auto s = shownSections(); int k = 0; for (size_t i = 0; i < s.size(); i++) if (at >= timing.secondsOfBar(s[i].bar) - .02) k = (int) i; return k; }
+Song Song::cut(double from, double to) const {
+    Song c = *this; const double r = soundRate().perSecond; const auto first = (int64_t) roundHalfUp(from * r); const double begin = (double) first / r; c.seconds = std::min(to, seconds) - begin; c.builtIn.clear(); c.toFind = 0;
+    int bar = std::max(0, timing.barAt(begin)); if (timing.secondsOfBar(bar) < begin - .001) bar++;                // the first bar that starts in this stretch becomes bar 1
+    std::vector<Tempo> v { timing.at(bar) }; v[0].bar = 0; for (auto& t : timing.changes()) if (t.bar > bar) { v.push_back(t); v.back().bar -= bar; } const double start = timing.secondsOfBar(bar) - begin; c.timing = Timing(start < .001 ? 0 : start, v);
+    const double a = timing.steps(begin), b = timing.steps(begin + c.seconds), zero = timing.stepOfBar(bar);
+    for (auto& p : c.parts) {
+        if (p.notes) { std::vector<Note> n; for (auto x : *p.notes) { const double end = x.start + x.length; if (x.start >= b - 1e-6 || (x.start < a - 1e-3 && (p.isDrums() || end < a + .1))) continue; const double s = std::max(x.start, a); x.length = std::min(end, b) - s; x.start = s - zero; if (std::abs(x.start) < 1e-3) x.start = 0; n.push_back(x); } p.notes = makeNotes(std::move(n)); }
+        std::vector<Pick> k; if (p.sourceAt(bar) != p.chosen) k.push_back({ 0, p.sourceAt(bar) }); for (auto& x : p.picks) if (x.bar > bar && timing.secondsOfBar(x.bar) < begin + c.seconds) k.push_back({ x.bar - bar, x.source }); p.picks = k;
+        for (auto& q : p.sources) if (q.kind == Source::Kind::recording) q.shift -= first;
+    }
+    c.original.shift -= first; c.sections.clear(); for (auto& x : sections) if (x.bar <= bar) c.sections = { { 0, x.name } }; else if (timing.secondsOfBar(x.bar) < begin + c.seconds - .001) c.sections.push_back({ x.bar - bar, x.name }); return c;
+}
 double Song::sectionStart(int i) const { const auto s = shownSections(); return i >= 0 && i < (int) s.size() ? std::min(seconds, timing.secondsOfBar(s[(size_t) i].bar)) : 0; }
 double Song::sectionEnd(int i) const { const auto s = shownSections(); return i + 1 < (int) s.size() ? std::min(seconds, timing.secondsOfBar(s[(size_t) i + 1].bar)) : seconds; }
 
 double Song::notesEnd() const { double e = 0; for (auto& p : parts) if (p.notes) for (auto& n : *p.notes) e = std::max(e, n.start + n.length); return timing.seconds(e); }
 bool Song::hasStems() const { return std::any_of(parts.begin(), parts.end(), [](auto& p) { return p.isRecording() && p.source().ownLevel; }); }
+bool Song::hasRecordings() const { return hasOriginal || std::any_of(parts.begin(), parts.end(), [](auto& p) { return std::any_of(p.sources.begin(), p.sources.end(), [](auto& q) { return q.kind == Source::Kind::recording; }); }); }
+int Song::nearestBar(double at) const { const int b = std::max(0, timing.barAt(at)); return at - timing.secondsOfBar(b) > timing.secondsOfBar(b + 1) - at ? b + 1 : b; }
+void Song::moveBars(const Timing& to) {
+    if (to == timing) return; const Timing from = timing; timing = to; const auto bar = [&](int b) { return b <= 0 ? 0 : nearestBar(from.secondsOfBar(b)); };
+    for (auto& p : parts) { if (p.notes && !p.notes->empty()) p.notes = makeNotes(sameMoments(*p.notes, from, to)); std::vector<Pick> v; for (auto k : p.picks) { k.bar = bar(k.bar); if (!v.empty() && v.back().bar == k.bar) v.back() = k; else v.push_back(k); } p.picks = v; }
+    std::vector<Section> v; for (auto& x : sections) { const int b = bar(x.bar); if (v.empty() || b > v.back().bar) v.push_back({ b, x.name }); } sections = v;
+}
+void Song::setSpeed(const Timing& to) { const double room = seconds - notesEnd(); timing = to; seconds = std::ceil(notesEnd() + clampTo(room, 1, 10)); }
 std::vector<Note> Song::evenNotes(const std::vector<Note>& v) const { return wb::evenNotes(v, timing); }
 Part* Song::find(int id) { for (auto& p : parts) if (p.id == id) return &p; return nullptr; }
 const Part* Song::find(int id) const { return const_cast<Song*>(this)->find(id); }

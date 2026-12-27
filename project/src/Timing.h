@@ -42,11 +42,15 @@ public:
     Timing withStart(double seconds) const;                     // everything moves along
     // A bar line belongs here. In a steady song the speed changes to fit; in a drifting one only the bars beside it stretch.
     Timing withBarAt(int bar, double seconds) const;
+    Timing withBarOneAt(double seconds) const;                  // the song's first bar starts here. In a drifting song the beats stay where they are
+    Timing withBarsMoved(double steps) const;                   // every bar line moves along the beats, for when the count starts on the wrong one
+    Timing withSpeedTimes(double) const;                        // 2 or .5: the same beats, counted twice as fast or half as fast
 
     bool operator==(const Timing& o) const { return table == o.table || (table->start == o.table->start && table->changes == o.table->changes); }
 private:
     struct Table { double start = 0, main = 120; std::vector<Tempo> changes; std::vector<double> step, second; };     // step and second: where each change begins
     size_t entry(double step) const;
+    Timing countedFrom(double step) const;                      // bars laid anew from this step on, with every beat kept in place
     std::shared_ptr<const Table> table;
 };
 

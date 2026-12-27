@@ -1,12 +1,15 @@
 // Everything the screen works with: the open song, its history, its sound and its files. Lives on the screen thread.
 #pragma once
 #include "Desk.h"
+#include "Ear.h"
 #include "Export.h"
 #include "History.h"
+#include "Import.h"
 #include "Saver.h"
 #include "SoundOutput.h"
 
 #include <juce_events/juce_events.h>
+#include <optional>
 
 juce::String text(const std::string&);                          // from the engine's text to the screen's
 juce::String text(const char*);
@@ -38,6 +41,8 @@ public:
     void endGesture() { history.endGesture(); listeners.call(&Listener::songChanged); }
     bool canUndo() const { return history.canUndo(); } bool canRedo() const { return history.canRedo(); }
     void undo(); void redo();
+    // Bars and speed. With recordings only the bar lines move. Without any, the song itself plays faster or slower.
+    void changeSpeed(const wb::Timing&, int gesture = 0); void moveBars(const wb::Timing&, int gesture = 0);
 
     // ---- playing ----
     wb::Desk& desk() { return *player; }
@@ -45,6 +50,13 @@ public:
     void playOrPause(); void seek(double seconds);
     void previewNote(const wb::Part&, const wb::Note&);
     void say(const juce::String&);
+    double tooLoudBy() const { return tooLoud > 1 ? 20 * std::log10((double) tooLoud) : 0; }     // dB above what a sound card can play, since the last change
+
+    // ---- listening to the stems, in the background ----
+    void hear(int find);                                        // some of Song::find...
+    int hearing() const { return hearingFor; }                  // what is being looked for now, 0 for nothing
+    const wb::Findings* findings() const { return found ? &*found : nullptr; }
+    bool findingsFit() const { return found && foundFor == stemsNow(); }       // false once the stems have changed since
 
     // ---- opening and keeping ----
     std::vector<wb::Library::Entry> songs() const { return library.songs(); }
@@ -54,14 +66,18 @@ public:
     void open(const wb::Library::Entry&);
     void startAgainOrRemove();
     using Done = std::function<void(juce::String trouble)>;     // empty when it worked
-    void add(const wb::Library::Request&, Done);
-    void addRecordings(const juce::File& vocals, const juce::File& original, Done);
+    using Progress = std::function<void(juce::String)>;
+    void lookAt(const juce::StringArray& files, std::function<void(std::shared_ptr<wb::Delivery>, juce::String trouble)>);
+    void bringIn(std::shared_ptr<wb::Delivery>, const juce::String& title, bool intoThisSong, Progress, Done);
+    void addVersion(int part, const juce::File&, Done);
+    void addLeftOut(Done);                                      // what the original mix has and the stems have not, as a part of its own
+    void pack(const juce::File& zip, Done);                     // the whole project, for another computer
     juce::StringArray fillMissing(const juce::Array<juce::File>&);      // takes the files the song is waiting for, returns the rest
     juce::String savedMessage() const;
 
     // ---- saving files ----
     void saveFiles(const wb::SaveChoices&, const juce::File& to, std::function<void(juce::String)> progress, std::function<void(juce::String trouble, wb::SaveReport)> done);
-    void stopSaving() { if (saving) saving->cancelled = true; }
+    void stopWork() { if (job) job->cancelled = true; }          // whatever runs in the background: saving or bringing in
     bool isBusy() const { return working; }
 
     // ---- small settings that are not part of a song ----
@@ -76,9 +92,12 @@ private:
     bool ensureSound();
     void inBackground(std::function<void()> work);               // one job at a time, off the screen thread
     void onScreen(std::function<void()>);
+    void added(const wb::Added&, const wb::fs::path& at, const Done&); void stopHearing(); void heardAll(const wb::Findings&);
+    std::vector<wb::Source> stemsNow() const;
 
     juce::File settingsFile; juce::DynamicObject::Ptr settings { new juce::DynamicObject };
     wb::Library library; wb::Saver saver { library }; wb::Studio studio; SoundOutput card; std::unique_ptr<wb::Desk> player; wb::History history; wb::fs::path folder;
-    std::thread worker; bool working = false; std::shared_ptr<wb::BuildControl> saving; std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>>(true) };
+    std::thread worker; bool working = false; std::shared_ptr<wb::BuildControl> job; std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>>(true) };
+    std::thread ear; std::shared_ptr<wb::BuildControl> earControl; int hearingFor = 0; bool hearFailed = false; std::optional<wb::Findings> found; std::vector<wb::Source> foundFor; float tooLoud = 0;
     uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false; juce::String lastSaved;
 };

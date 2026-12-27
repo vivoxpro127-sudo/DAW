@@ -50,4 +50,18 @@ struct Words : juce::Component {                                // plain text th
     int heightFor(int width) const;
     void paint(juce::Graphics&) override;
 };
+// Places controls side by side and starts a new line when there is no more room. Called once to measure and once to place.
+class Flow {
+public:
+    Flow(juce::Rectangle<int> r, bool forReal, int between = 8) : area(r), place(forReal), gap(between) {}
+    void add(juce::Component&, int width, int height = 40); void add(Press& b, int height = 40) { add(b, b.naturalWidth(), height); }
+    void add(Words& label, juce::Component&, int width, int height = 40);       // with its label in front
+    void words(Words&, int after = 8);                          // a line of its own
+    void line(int extra = 8);                                   // what follows starts a new line
+    int height() const { return y + tall; }
+private:
+    juce::Rectangle<int> next(int width, int height);
+    juce::Rectangle<int> area; const bool place; const int gap; int x = 0, y = 0, tall = 0;
+};
+void prepareText(juce::TextEditor&, const juce::String& name, const juce::String& whenEmpty = {});
 void prepareSlider(juce::Slider&, const juce::String& name, double lo, double hi, double step);

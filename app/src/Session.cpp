@@ -20,7 +20,7 @@ Session::Session(const juce::File& songsFolder, const juce::File& builtIn, const
 }
 
 Session::~Session() {
-    *alive = false; stopTimer(); stopSaving(); if (worker.joinable()) worker.join();
+    *alive = false; stopTimer(); stopWork(); stopHearing(); if (worker.joinable()) worker.join();
     card.close(); saver.flush();
 }
 
@@ -31,14 +31,21 @@ void Session::say(const juce::String& s) { listeners.call(&Listener::said, s); }
 // ---------------------------------------------------------------- the song
 
 void Session::changed(bool partsToo) {
-    player->update(song()); saver.changed(folder, song());
+    player->update(song()); saver.changed(folder, song()); tooLoud = 0;
     if (partsToo) listeners.call(&Listener::songOpened); else listeners.call(&Listener::songChanged);
     listeners.call(&Listener::moved);
 }
-static bool sameParts(const Song& a, const Song& b) { if (a.parts.size() != b.parts.size() || a.hasOriginal != b.hasOriginal) return false; for (size_t i = 0; i < a.parts.size(); i++) if (a.parts[i].id != b.parts[i].id || a.parts[i].isRecording() != b.parts[i].isRecording()) return false; return true; }
+// Do the rows on the screen still fit? Anything that changes what a row is made of builds it anew.
+static bool sameParts(const Song& a, const Song& b) {
+    if (a.parts.size() != b.parts.size() || a.hasOriginal != b.hasOriginal || a.hasStems() != b.hasStems()) return false;
+    for (size_t i = 0; i < a.parts.size(); i++) { const auto &p = a.parts[i], &q = b.parts[i]; if (p.id != q.id || p.role != q.role || p.isRecording() != q.isRecording() || p.sources.size() != q.sources.size() || !p.notes != !q.notes) return false; }
+    return true;
+}
 
 bool Session::edit(const std::function<void(Song&)>& f, int gesture) { if (!hasSong()) return false; Song s = song(); f(s); const bool same = sameParts(s, song()); if (!history.change(std::move(s), gesture)) return false; changed(!same); return true; }
 bool Session::editPart(int id, const std::function<void(Part&)>& f, int gesture) { return edit([&](Song& s) { if (auto* p = s.find(id)) f(*p); }, gesture); }
+void Session::changeSpeed(const Timing& t, int gesture) { edit([&](Song& s) { if (s.hasRecordings()) s.moveBars(t); else s.setSpeed(t); s.guessedSpeed = false; s.toFind &= ~Song::findSpeed; }, gesture); }
+void Session::moveBars(const Timing& t, int gesture) { edit([&](Song& s) { s.moveBars(t); s.guessedSpeed = false; s.toFind &= ~Song::findSpeed; }, gesture); }
 void Session::undo() { const Song before = song(); if (history.undo()) changed(!sameParts(before, song())); }
 void Session::redo() { const Song before = song(); if (history.redo()) changed(!sameParts(before, song())); }
 
@@ -62,6 +69,8 @@ void Session::timerCallback() {
     player->tick(); const bool on = player->playing(); const double now = juce::Time::getMillisecondCounterHiRes();
     if (player->changes() != seen || on != wasPlaying) { seen = player->changes(); listeners.call(&Listener::soundsChanged); }
     if (on || wasPlaying) listeners.call(&Listener::moved);
+    if (const float p = player->mixer().takePeak(); on && p > 1.0005f && p > tooLoud * 1.02f && !player->listening().missing && !player->listening().compare) { tooLoud = p; listeners.call(&Listener::soundsChanged); }
+    if (song().toFind && !hearingFor && !hearFailed && !working) hear(song().toFind);
     wasPlaying = on; if (on) lastSound = now;
     if (wasChecking && !card.isChecking()) { wasChecking = false; if (card.isOpen()) say({}); }
     // Sole use silences every other program, so the sound card is handed back a while after the music stops.
@@ -75,8 +84,8 @@ void Session::keepSetting(const juce::String& name, const juce::var& v) { settin
 juce::String Session::savedMessage() const { const auto t = saver.trouble(); return t.empty() ? juce::String("Your changes are kept automatically.") : text(t); }
 
 void Session::use(Opened o) {
-    saver.flush(); history.start(o.song); folder = o.folder; seen = 0; player->open(song(), folder); keepSetting("lastSong", text(textFrom(folder)));
-    listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); juce::StringArray m; for (auto& t : o.messages) m.add(text(t)); say(m.joinIntoString(" "));
+    stopHearing(); found.reset(); hearFailed = false; tooLoud = 0; saver.flush(); history.start(o.song); folder = o.folder; seen = 0; player->open(song(), folder); player->setAsFinished((bool) setting("asFinished", false) && song().finish); keepSetting("lastSong", text(textFrom(folder)));
+    listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); juce::StringArray m; for (auto& t : o.messages) m.add(text(t)); say(m.joinIntoString("\n"));
 }
 
 void Session::start() {
@@ -94,7 +103,7 @@ void Session::open(const Library::Entry& entry) {
 
 void Session::startAgainOrRemove() {
     if (!hasSong() || working) return;
-    player->pause(); saver.flush();
+    player->pause(); stopHearing(); saver.flush();
     try {
         if (isBuiltIn()) { use(library.startAgain(song().builtIn, folder)); return; }
         const fs::path old = folder; player->open(Song {}, {}); studio.want({}); folder.clear(); library.remove(old); keepSetting("lastSong", {});
@@ -102,16 +111,46 @@ void Session::startAgainOrRemove() {
     const auto all = songs(); if (!all.empty()) open(all.front()); else { history.start(Song {}); listeners.call(&Listener::songOpened); }
 }
 
-void Session::add(const Library::Request& q, Done done) {
-    if (working) return;
-    saver.flush();
-    inBackground([this, q, done] { try { auto o = library.add(q); onScreen([this, o, done] { use(o); done({}); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); } });
+// The answer is held by a pointer, because it can list hundreds of files.
+void Session::lookAt(const juce::StringArray& files, std::function<void(std::shared_ptr<Delivery>, juce::String)> done) {
+    if (working) { done({}, "Another job is still running. Try again in a moment."); return; }
+    std::vector<fs::path> all; for (auto& f : files) all.push_back(pathOf(juce::File(f)));
+    inBackground([this, all, done] { try { auto d = std::make_shared<Delivery>(wb::lookAt(all)); onScreen([d, done] { done(d, {}); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done({}, t); }); } });
 }
 
-void Session::addRecordings(const juce::File& vocals, const juce::File& original, Done done) {
-    if (working || !hasSong()) return;
-    const Song now = song(); const auto at = folder; const auto v = pathOf(vocals), o = pathOf(original);
-    inBackground([this, now, at, v, o, done] { try { auto s = library.addTo(at, now, v, o); onScreen([this, s, at, done] { if (at == folder) edit([&](Song& x) { x = s; }); done({}); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); } });
+void Session::bringIn(std::shared_ptr<Delivery> d, const juce::String& title, bool here, Progress progress, Done done) {
+    if (working) return; saver.flush(); job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder; const auto name = plain(title);
+    inBackground([this, d, name, here, now, at, control, progress, done] {
+        const Say say = [&](const std::string& s) { const auto t = text(s); onScreen([progress, t] { if (progress) progress(t); }); };
+        try {
+            if (here) { const auto a = importInto(at, now, *d, say, control.get()); onScreen([this, a, at, done] { added(a, at, done); }); }
+            else { const auto o = importSong(library, *d, name, say, control.get()); onScreen([this, o, done] { use(o); done({}); }); }
+        } catch (const BuildCancelled&) { onScreen([done] { done("Stopped. Nothing was added."); }); }
+        catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); }
+    });
+}
+// Edits made while files were being copied are kept: only what came in is taken over.
+void Session::added(const Added& a, const fs::path& at, const Done& done) {
+    if (at != folder) { done({}); return; } stopHearing();
+    edit([&](Song& s) {
+        for (auto& p : a.song.parts) if (auto* q = s.find(p.id)) { if (p.sources.size() > q->sources.size()) { q->sources = p.sources; q->chosen = p.chosen; q->picks = p.picks; } if (p.muted && !q->muted && q->playsSounds()) q->muted = true; } else s.parts.push_back(p);
+        if (a.song.hasOriginal) { s.original = a.song.original; s.originalIsWhole = a.song.originalIsWhole; s.matchOriginal = a.song.matchOriginal; } s.hasOriginal = a.song.hasOriginal; s.rate = a.song.rate; s.seconds = std::max(s.seconds, a.song.seconds); s.toFind |= a.song.toFind;
+    });
+    hearFailed = false; juce::StringArray m; for (auto& t : a.messages) m.add(text(t)); say(m.joinIntoString("\n")); done({});
+}
+void Session::addVersion(int part, const juce::File& file, Done done) {
+    if (working || !hasSong()) { done("Another job is still running. Try again in a moment."); return; }
+    job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder; const auto f = pathOf(file);
+    inBackground([this, now, at, f, part, control, done] { try { const auto a = importVersion(at, now, part, f, control.get()); onScreen([this, a, at, done] { added(a, at, done); }); } catch (const BuildCancelled&) { onScreen([done] { done({}); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); } });
+}
+void Session::addLeftOut(Done done) {
+    if (working || !hasSong()) { done("Another job is still running. Try again in a moment."); return; }
+    job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder;
+    inBackground([this, now, at, control, done] { try { const auto a = wb::addLeftOut(at, now, studio, control.get()); onScreen([this, a, at, done] { added(a, at, done); }); } catch (const BuildCancelled&) { onScreen([done] { done({}); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); } });
+}
+void Session::pack(const juce::File& zip, Done done) {
+    if (working || !hasSong()) return; saver.flush(); job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder; const auto to = pathOf(zip);
+    inBackground([this, now, at, to, control, done] { try { packProject(now, at, to, control.get()); onScreen([done] { done({}); }); } catch (const BuildCancelled&) { onScreen([done] { done("Not saved."); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([done, t] { done(t); }); } });
 }
 
 juce::StringArray Session::fillMissing(const juce::Array<juce::File>& files) {
@@ -126,11 +165,34 @@ juce::StringArray Session::fillMissing(const juce::Array<juce::File>& files) {
     return rest;
 }
 
+// ---------------------------------------------------------------- listening to the stems
+
+std::vector<Source> Session::stemsNow() const { std::vector<Source> v; if (!hasSong()) return v; for (auto& p : song().parts) if (countsAsStem(p)) v.push_back(asStem(p).source()); if (song().hasOriginal) v.push_back(song().original); for (auto& q : v) q.label.clear(); return v; }
+void Session::stopHearing() { if (earControl) earControl->cancelled = true; if (ear.joinable()) ear.join(); earControl = {}; hearingFor = 0; }
+
+void Session::hear(int find) {
+    if (!hasSong()) return; stopHearing(); const Song now = song(); const auto at = folder; const auto stems = stemsNow(); hearingFor = find; earControl = std::make_shared<BuildControl>(); const auto control = earControl;
+    ear = std::thread([this, now, at, find, control, stems] {
+        std::optional<Findings> f; juce::String trouble;
+        try {
+            EarTask t; t.rate = now.soundRate().perSecond; t.seconds = now.seconds; t.find = find; t.timing = now.timing; const bool any = now.hasStems(); std::vector<Note> drums;
+            for (auto& p : now.parts) { if (p.isDrums() && p.notes) drums.insert(drums.end(), p.notes->begin(), p.notes->end()); if (any ? !p.isRecording() && !countsAsStem(p) : !p.isRecording()) continue; const Part q = asStem(p); const auto r = recipeOf(now, q, at); const auto s = studio.waitFor(r, control.get()); if (!s.audio) continue; EarStem e; e.part = p.id; e.role = p.role; e.counts = countsAsStem(p) || !any; e.name = p.name; e.audio = s.audio; e.shift = q.source().shift; try { const auto i = readRecordingInfo(r.file); if (i.stamp >= 0) e.fileStart = (double) i.stamp / i.rate; } catch (const std::exception&) {} t.stems.push_back(std::move(e)); }
+            if (now.hasOriginal && now.originalIsWhole && (find & Song::findPlaces)) if (const auto s = studio.waitFor(recipeOfOriginal(now, at), control.get()); s.audio) t.original = s.audio;
+            if (!drums.empty()) t.drums = makeNotes(drums); if (t.stems.empty()) throw FileError("There is no recording to listen to."); f = listen(t, control.get());
+        } catch (const BuildCancelled&) { return; } catch (const std::exception& x) { trouble = text(x.what()); }
+        onScreen([this, f, trouble, control, stems] { if (control != earControl) return; hearingFor = 0; if (!f) { hearFailed = true; say(trouble); listeners.call(&Listener::songChanged); return; } if (f->found & Song::findPlaces) { found = *f; foundFor = stems; } heardAll(*f); });
+    });
+    listeners.call(&Listener::songChanged);
+}
+void Session::heardAll(const Findings& f) {
+    const auto t = text(describe([&] { Song s = song(); takeIn(s, f); return s; }(), f)); history.revise([&](Song& s) { takeIn(s, f); }); changed(false); if (t.isNotEmpty()) say(t);
+}
+
 // ---------------------------------------------------------------- saving files
 
 void Session::saveFiles(const SaveChoices& c, const juce::File& to, std::function<void(juce::String)> progress, std::function<void(juce::String, SaveReport)> done) {
     if (working || !hasSong()) return;
-    player->pause(); listeners.call(&Listener::soundsChanged); saver.flush(); saving = std::make_shared<BuildControl>(); const auto control = saving; const Song now = song(); const auto at = folder, target = pathOf(to);
+    player->pause(); listeners.call(&Listener::soundsChanged); saver.flush(); job = std::make_shared<BuildControl>(); const auto control = job; const Song now = song(); const auto at = folder, target = pathOf(to);
     inBackground([this, now, at, c, target, progress, done, control] {
         const auto finish = [&](const juce::String& t, const SaveReport& r) { onScreen([done, t, r] { done(t, r); }); };
         try { finish({}, wb::saveFiles(now, at, studio, c, target, [&](const std::string& s) { const auto t = text(s); onScreen([progress, t] { progress(t); }); }, control.get())); }

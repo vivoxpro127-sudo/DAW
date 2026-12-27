@@ -7,7 +7,7 @@ namespace wb {
 struct SaveChoices {
     bool mix = true, parts = false, notes = true, song = true; Depth depth = Depth::bits24; bool zip = true;
     bool finish = true;                         // bring the finished song to an even loudness, the one step that playing leaves out
-    double from = 0, to = -1; std::string stretch;      // only this stretch, in seconds, and what it is called. The notes and the song file are always whole
+    double from = 0, to = -1; std::string stretch;      // only this stretch, in seconds, and what it is called. The notes and the song file hold the same stretch
 };
 struct SaveReport { fs::path where; std::vector<std::string> warnings; };
 

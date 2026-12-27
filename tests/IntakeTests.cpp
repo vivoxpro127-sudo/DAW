@@ -5,7 +5,7 @@
 using namespace wb;
 
 static std::string reading(const std::vector<std::string>& paths) {
-    std::string s; for (auto& k : recognise(paths)) { static const char* const kinds[] = { "", "MIX", "BAND", "notes:", "SONG", "PROJECT", "ANALYSIS", "LOSSY", "-", "?" }; s += (s.empty() ? "" : ", ") + std::string(kinds[(int) k.what]) + (k.what == What::stem || k.what == What::notes ? k.name + "=" + startFor(k.role).id + (k.set ? "*" : "") : ""); } return s;
+    std::string s; for (auto& k : recognise(paths)) { static const char* const kinds[] = { "", "MIX", "BAND", "COMPARE", "notes:", "SONG", "PROJECT", "ANALYSIS", "LOSSY", "-", "?" }; s += (s.empty() ? "" : ", ") + std::string(kinds[(int) k.what]) + (k.what == What::stem || k.what == What::notes ? k.name + "=" + startFor(k.role).id + (k.set ? "*" : "") : ""); } return s;
 }
 
 TEST("Dropped files: names from Suno, the notebook and other tools") {
@@ -27,6 +27,8 @@ TEST("Dropped files: names from Suno, the notebook and other tools") {
 #include "Import.h"
 #include "Fingerprint.h"
 #include "MixRules.h"
+#include "History.h"
+#include "Studio.h"
 
 fs::path makeWav(const fs::path&, double rate, double seconds, double level, double hz, int channels); Song smallSong();
 namespace {
@@ -81,4 +83,35 @@ TEST("Time: bars from uneven, missing and doubled beats") {
     b.clear(); for (int i = 0; i < 400; i++) b.push_back(20.2 + i * 60 / 97.4); t = timingFromBeats(b, 2, 3); CHECK(t.beats() == 3 && t.steady()); CHECK_NEAR(t.bpm(), 97.4, 1e-9); CHECK(t.start() < 3 * 60 / 97.4); CHECK_NEAR(t.secondsOfBar(t.barAt(b[2] + .01)), b[2], .003);      // counted back to the start of the recording
     std::vector<double> real; double at = .2; b.clear(); for (int i = 0; i < 480; i++) { real.push_back(at); b.push_back(at + (q.next() - .5) * .02); at += 60 / (100 + 5 * std::sin(i / 40.)); } t = timingFromBeats(b, 0, 4); CHECK(!t.steady()); double worst = 0; for (int i = 0; i < 119; i++) worst = std::max(worst, std::abs(t.secondsOfBar(i) - real[(size_t) i * 4])); std::printf("    drifting: bar lines within %.0f ms, %d speeds for 120 bars\n", worst * 1000, (int) t.changes().size()); CHECK(worst < .016); CHECK(t.changes().size() < 90);
     b.clear(); at = .5; for (int i = 0; i < 400; i++) { b.push_back(at); at += 60 / (i < 200 ? 90. : 135.); } t = timingFromBeats(b, 0, 4); CHECK_NEAR(t.at(10).bpm, 90, .1); CHECK_NEAR(t.at(90).bpm, 135, .1); CHECK_NEAR(t.secondsOfBar(90), b[360], .01); CHECK(timingFromBeats({ 1, 2, 3 }, 0, 4) == Timing()); CHECK(timingFromBeats(std::vector<double>(50, 1.), 0, 4) == Timing());
+}
+
+TEST("Time: correcting bars by hand, steady and drifting") {
+    const Timing even(131, 4, 4, .5); CHECK_NEAR(even.withBarOneAt(2.25).start(), 2.25, 1e-12); CHECK_NEAR(even.withSpeedTimes(2).bpm(), 262, 1e-9); CHECK_NEAR(even.withBarsMoved(4).start(), .5 + 60 / 131., 1e-9); CHECK(even.withBarsMoved(-8).start() >= 0); CHECK_NEAR(std::fmod(even.withBarsMoved(-8).start() - .5 + 2 * 60 / 131. + 1e-9, 4 * 60 / 131.), 0, 1e-6);
+    std::vector<Tempo> c; for (int i = 0; i < 60; i++) c.push_back({ i, 100 + 3 * std::sin(i * .4), 4, 4 }); const Timing free(.3, c); const auto beats = [](const Timing& t, double to) { std::vector<double> v; for (int b = 0; t.secondsOfBar(b) < to; b++) for (double s = 0; s < t.at(b).steps(); s += 4) v.push_back(t.seconds(t.stepOfBar(b) + s)); return v; };
+    // the beats stay where they are when the count starts on another one
+    const auto near = [](const std::vector<double>& all, double x) { double d = 1e9; for (double y : all) d = std::min(d, std::abs(x - y)); return d; }; const auto was = beats(free, 140);
+    for (double by : { 4., 8., 12., -4. }) { const Timing t = free.withBarsMoved(by); double worst = 0; for (double x : beats(t, 130)) worst = std::max(worst, near(was, x)); CHECK(worst < .012); CHECK(near(was, t.start()) < 1e-6); CHECK(std::abs(t.start() - free.start()) > .3); }
+    const Timing one = free.withBarOneAt(free.secondsOfBar(5) + .03); CHECK_NEAR(one.start(), free.secondsOfBar(5) + .03, 1e-9); CHECK_NEAR(one.secondsOfBar(1), free.secondsOfBar(6), 1e-6); CHECK_NEAR(one.secondsOfBar(20), free.secondsOfBar(25), 1e-6);
+    const Timing twice = free.withSpeedTimes(2), half = free.withSpeedTimes(.5); CHECK_NEAR(twice.secondsOfBar(40), free.secondsOfBar(20), 1e-6); CHECK_NEAR(half.secondsOfBar(10), free.secondsOfBar(20), 1e-6); CHECK_NEAR(half.bpm() * 2, free.bpm(), .2);
+    // notes, sections and versions stay at their moments
+    Song s; s.timing = Timing(120); s.seconds = 60; Part p; p.id = 1; p.notes = makeNotes({ { 32, 2, 60, 90 }, { 100, 1, 62, 90 } }); p.sources.resize(2); p.picks = { { 8, 1 }, { 12, 0 } }; s.parts = { p }; s.sections = { { 0, "A" }, { 8, "B" }, { 9, "C" } }; const Song before = s; s.moveBars(Timing(60, 4, 4, 0));
+    CHECK_NEAR(s.timing.seconds((*s.parts[0].notes)[1].start), 12.5, 1e-4); CHECK(s.sections.size() == 2 || s.sections.size() == 3); CHECK(s.sections[1].bar == 4 && s.parts[0].picks[0].bar == 4 && s.parts[0].picks[1].bar == 6); CHECK((*s.parts[0].notes)[0].tag == (*before.parts[0].notes)[0].tag);
+    Song fast = before; fast.setSpeed(Timing(240)); CHECK((*fast.parts[0].notes)[1].start == 100 && fast.seconds < 20 && fast.sections == before.sections);
+    History h; h.start(before); Song other = before; other.title = "x"; h.change(other); h.undo(); h.revise([](Song& x) { x.key = { 3, true }; }); CHECK(h.now().key.known()); h.redo(); CHECK(h.now().key.known() && h.now().title == "x");
+}
+
+TEST("Dropped songs: notes with vocals keep the built-in band, and choices made by hand") {
+    Room t; const Library lib(t.p / "songs", t.p / "none"); const fs::path in = t.p / "in"; fs::create_directories(in); makeWav(in / "My vocals.wav", 48000, 3, .05, 440, 2); makeWav(in / "My original.wav", 48000, 3, .1, 300, 2);
+    Song tune = oneTrack("Bass", Role::bass, 110); Part v = tune.parts[0]; v.id = 2; v.name = "Voice"; v.role = Role::voice; tune.parts.push_back(v); put(in / "My tune.mid", bytesOf(writeNoteFile(tune)));
+    Delivery d = lookAt({ in / "My vocals.wav", in / "My original.wav", in / "My tune.mid" }); for (auto& i : d.items) if (i.path == "My original.wav") i.known.what = What::bandToCompare; const Song s = importSong(lib, d, "").song;
+    CHECK(s.compressors && s.finish && s.matchOriginal && s.hasOriginal && !s.originalIsWhole && !s.toFind); CHECK(!s.hasStems()); int muted = 0, sung = 0; for (auto& p : s.parts) { if (p.isRecording()) { sung++; CHECK(!p.source().ownLevel && p.volume == startFor(Role::voice).volume && !p.muted); } else if (p.muted) { muted++; CHECK(p.isVoice()); } else CHECK(p.volume == startFor(p.role).volume && p.pump > 0); } CHECK(sung == 1 && muted == 1); CHECK_NEAR(s.bpm(), 110, 1e-9);
+    // a file given to a part by hand becomes another version of it
+    makeWav(in / "whatever.wav", 48000, 3, .05, 450, 2); d = lookAt({ in / "whatever.wav" }); d.items[0].known.part = s.parts[0].id; const Added a = importInto(t.p / "songs" / fs::path("My"), s, d); CHECK(a.song.parts.size() == s.parts.size() && a.song.parts[0].sources.size() == 2 && a.song.parts[0].chosen == 1 && !a.song.parts[0].source().ownLevel);
+}
+
+TEST("Dropped songs: what the stems leave out becomes a stem of its own") {
+    Room t; const Library lib(t.p / "songs", t.p / "none"); const fs::path in = t.p / "in"; fs::create_directories(in); makeWav(in / "bass.wav", 48000, 4, .1, 60, 2); makeWav(in / "vocals.wav", 48000, 4, .1, 600, 2); makeWav(in / "original mix.wav", 48000, 4, .3, 200, 2);
+    const Opened o = importSong(lib, lookAt({ in }), ""); Studio studio(2); const Song s = addLeftOut(o.folder, o.song, studio).song; CHECK(s.parts.size() == 3 && s.parts[2].source().ownLevel && countsAsStem(s.parts[2]));
+    MixPlan plan; plan.rate = s.soundRate(); plan.seconds = s.seconds; plan.compressors = false; plan.tail = 0; for (auto& p : s.parts) plan.parts.push_back({ takesFor(s, p, [&](int k) { return studio.waitFor(recipeOf(s, p, k, o.folder)).audio; }), plainStrip(p, true) }); const Rendered r = renderMix(plan);
+    const auto original = studio.waitFor(recipeOfOriginal(s, o.folder)).audio; double worst = 0; std::vector<float> room(256); for (int64_t i = 0; i + 256 <= (int64_t) r.left.size(); i += 256) { const float* x = original->read(0, i, 256, room.data()); for (int k = 0; k < 256; k++) worst = std::max(worst, (double) std::abs(x[k] - r.left[(size_t) (i + k)])); } CHECK(r.left.size() == 4 * 48000); CHECK(worst < 1e-6);
 }

@@ -31,8 +31,17 @@ void checkSpeed(const Song& s) { if (!std::all_of(s.timing.changes().begin(), s.
 
 bool looksLikeOldSong(const Json& j) { return j["tracks"].isList() && j["bpm"].truthy(); }
 
+// This program's own song files also hold everything the web page's format cannot: nudges, drifting speed, versions, colours.
+// If the web page has changed the song since, its own fields count, and not these.
+static bool readWhole(const Json& j, OldSong& o) {
+    const Json& inside = j["workbench"]["project"]; if (!inside.isObject()) return false; Song s; try { s = readProject(inside); } catch (const std::exception&) { return false; }
+    const Json now = Json::parse(writeOldSong(s, "").write()); for (const char* k : { "title", "bpm", "seconds", "original", "sections", "tracks" }) if (now[k].write() != j[k].write()) return false;
+    const auto need = [&](Source& q) { if (q.kind != Source::Kind::recording) return; q.fingerprint.clear(); if (std::find(o.needs.begin(), o.needs.end(), q.file) == o.needs.end()) o.needs.push_back(q.file); };
+    for (auto& p : s.parts) for (auto& q : p.sources) need(q); if (s.hasOriginal) need(s.original); s.builtIn.clear(); o.song = std::move(s); return true;
+}
+
 OldSong readOldSong(const Json& j) {
-    if (!looksLikeOldSong(j)) throw FileError("That song file isn\xe2\x80\x99t one of ours.");
+    if (!looksLikeOldSong(j)) throw FileError("That song file isn\xe2\x80\x99t one of ours."); if (OldSong whole; readWhole(j, whole)) return whole;
     OldSong o; Song& s = o.song; s.title = j["title"].text(); s.timing = Timing(j["bpm"].number(120));
     for (auto& q : j["sections"].list()) if (q.isList() && q.list().size() > 1) s.sections.push_back({ (int) std::max(0., q[0].number()), q[1].text() });
     const auto need = [&](const std::string& name) { if (std::find(o.needs.begin(), o.needs.end(), name) == o.needs.end()) o.needs.push_back(name); return name; };
@@ -59,7 +68,7 @@ OldSong readOldSong(const Json& j) {
 Json writeOldSong(const Song& s, const std::string& id) {
     Json j = Json::makeObject(); j.set("id", id).set("title", s.title).set("bpm", s.bpm()).set("seconds", s.seconds);
     if (s.hasOriginal) j.set("original", s.original.file);
-    Json more = Json::makeObject(); more.set("matchOriginal", s.matchOriginal).set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original"); j.set("workbench", more);      // the web page ignores this
+    Json more = Json::makeObject(); more.set("matchOriginal", s.matchOriginal).set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original").set("project", writeProject(s)); j.set("workbench", more);      // the web page ignores this
     Json secs = Json::makeList(); for (auto& q : s.sections) secs.add(Json::makeList({ Json(s.timing.plain() && s.timing.changes()[0].steps() == 16 ? q.bar : (int) roundHalfUp(s.timing.secondsOfBar(q.bar) / (240 / s.bpm()))), Json(q.name) })); j.set("sections", secs);      // the web page knows only steady songs with four beats in a bar
     Json tracks = Json::makeList();
     for (auto& p : s.parts) {

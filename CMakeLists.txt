@@ -51,14 +51,24 @@ if(WORKBENCH_APP)
   file(GLOB APP_SOURCES CONFIGURE_DEPENDS app/src/*.cpp app/src/*.h)
   add_custom_target(rate_rule ALL COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tools/rate-rule.cmake COMMENT "Checking that nothing can change a sample rate")
 
-  juce_add_gui_app(SongWorkbench PRODUCT_NAME "Song Workbench" COMPANY_NAME "Song Workbench" VERSION ${PROJECT_VERSION} ICON_BIG "${CMAKE_SOURCE_DIR}/app/assets/icon.png")
+  # Everything but the few lines that start the program, so that the tests of the screen use the very same pieces.
+  file(GLOB APP_FONTS CONFIGURE_DEPENDS app/assets/fonts/*.ttf)
   file(GLOB APP_ASSETS CONFIGURE_DEPENDS app/assets/*.txt app/assets/fonts/*.ttf)
   juce_add_binary_data(app_assets SOURCES ${APP_ASSETS})
-  file(GLOB APP_FONTS CONFIGURE_DEPENDS app/assets/fonts/*.ttf)
-  target_sources(SongWorkbench PRIVATE ${APP_SOURCES})
-  add_dependencies(SongWorkbench rate_rule)
-  target_compile_definitions(SongWorkbench PRIVATE WORKBENCH_VERSION="${PROJECT_VERSION}" $<$<BOOL:${APP_FONTS}>:WORKBENCH_FONTS=1>
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_WASAPI=1 JUCE_ASIO=1 JUCE_DIRECTSOUND=0 JUCE_USE_MP3AUDIOFORMAT=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_REPORT_APP_USAGE=0)
+  list(FILTER APP_SOURCES EXCLUDE REGEX "/Main\\.cpp$")
+  add_library(screen STATIC ${APP_SOURCES})
+  add_dependencies(screen rate_rule)
+  target_include_directories(screen PUBLIC app/src INTERFACE $<TARGET_PROPERTY:screen,INCLUDE_DIRECTORIES>)
+  target_compile_definitions(screen PRIVATE $<$<BOOL:${APP_FONTS}>:WORKBENCH_FONTS=1>
+    PUBLIC WORKBENCH_VERSION="${PROJECT_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_WASAPI=1 JUCE_ASIO=1 JUCE_DIRECTSOUND=0 JUCE_USE_MP3AUDIOFORMAT=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_REPORT_APP_USAGE=0
+    INTERFACE $<TARGET_PROPERTY:screen,COMPILE_DEFINITIONS>)
+  target_link_libraries(screen PRIVATE app_assets juce::juce_gui_basics juce::juce_audio_devices PUBLIC songs juce::juce_recommended_config_flags)
+  if(NOT MSVC)
+    target_compile_options(screen PRIVATE -Wno-misleading-indentation -Wno-missing-field-initializers)
+  endif()
+
+  juce_add_gui_app(SongWorkbench PRODUCT_NAME "Song Workbench" COMPANY_NAME "Song Workbench" VERSION ${PROJECT_VERSION} ICON_BIG "${CMAKE_SOURCE_DIR}/app/assets/icon.png")
+  target_sources(SongWorkbench PRIVATE app/src/Main.cpp)
   if(NOT MSVC)
     target_compile_options(SongWorkbench PRIVATE -Wno-misleading-indentation -Wno-missing-field-initializers)
   endif()
@@ -72,5 +82,10 @@ if(WORKBENCH_APP)
       message(WARNING "Without Microsoft's lists of functions, nothing checks that this program can start on real Windows. See prepare.sh.")
     endif()
   endif()
-  target_link_libraries(SongWorkbench PRIVATE songs app_assets juce::juce_gui_basics juce::juce_audio_devices PUBLIC juce::juce_recommended_config_flags)
+  target_link_libraries(SongWorkbench PRIVATE screen)
+
+  # Presses the real buttons of the real screen by their names, and looks at what became of the song.
+  juce_add_gui_app(screen_tests PRODUCT_NAME "screen_tests")
+  target_sources(screen_tests PRIVATE tests/screen/ScreenTests.cpp)
+  target_link_libraries(screen_tests PRIVATE screen)
 endif()

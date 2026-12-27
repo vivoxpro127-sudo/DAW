@@ -17,6 +17,7 @@ StripSettings stripFor(const Song&, const Part&, const Listening& = {});
 StripSettings plainStrip(const Part&, bool on);
 std::vector<Note> pumpNotes(const Song&);                               // every unmuted drum part together, at an even speed
 Part asStem(Part);                                                      // the part as its recording alone, for adding the stems up
+std::string standIn(const Part&);                                       // the built-in sound that plays its notes, or would if it were chosen
 bool countsAsStem(const Part&);                                         // is it added up when the stems are compared with the original
 // What the part plays from start to end. audio gives the sound of one of its versions, or nothing if it is not ready.
 Takes takesFor(const Song&, const Part&, const std::function<std::shared_ptr<const PartAudio>(int source)>& audio);

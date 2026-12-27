@@ -17,7 +17,7 @@ public:
     void shutdown() override { juce::Desktop::getInstance().removeDarkModeSettingListener(this); if (window && session) session->keepSetting("window", window->getWindowStateAsString()); window.reset(); session.reset(); juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
     void systemRequestedQuit() override {
         if (!session || !session->isBusy()) { quit(); return; }
-        session->stopSaving(); juce::Timer::callAfterDelay(100, [this] { systemRequestedQuit(); });         // lets a half-made file be cleared away first
+        session->stopWork(); juce::Timer::callAfterDelay(100, [this] { systemRequestedQuit(); });         // lets a half-made file be cleared away first
     }
     void anotherInstanceStarted(const juce::String& line) override { if (!window) return; window->toFront(true); juce::StringArray f; f.addTokens(line, true); f.trim(); juce::StringArray real; for (auto& s : f) if (const auto t = s.unquoted(); juce::File::isAbsolutePath(t) && juce::File(t).exists()) real.add(t); if (!real.isEmpty()) window->screen->take(real); }
 

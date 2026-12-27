@@ -142,7 +142,7 @@ void Library::addRecording(const fs::path& folder, Song& song, Source& source, c
     double loud = roundHalfUp(loudness(*audio) * 10) / 10; if (source.measured && std::abs(source.loudness - loud) < .15) loud = source.loudness;
     const bool own = source.ownLevel; const int64_t shift = source.shift; const std::string label = source.label;
     source = Source {}; source.ownLevel = own; source.shift = shift; source.label = label; source.kind = Source::Kind::recording; source.file = name; source.fingerprint = print; source.measured = loud > -69; source.loudness = source.measured ? loud : 0;
-    song.rate = info.rate; song.seconds = std::max(song.seconds, info.seconds());
+    song.rate = info.rate; if (!own) song.seconds = std::max(song.seconds, info.seconds());                  // a song made of stems already knows how long it is
 }
 
 // As in the original: the guide voices are muted, any earlier vocal is replaced, and the new one goes above them.
@@ -163,9 +163,9 @@ void Library::fillMissing(const fs::path& folder, Song& s, const std::function<f
 
 static std::string missing(const Song& s) {
     std::vector<std::string> names; for (auto& p : s.parts) for (auto& q : p.sources) if (q.kind == Source::Kind::recording && q.fingerprint.empty()) names.push_back("\xe2\x80\x9c" + q.file + "\xe2\x80\x9d for " + p.name);
-    if (s.hasOriginal && s.original.fingerprint.empty()) names.push_back("\xe2\x80\x9c" + s.original.file + "\xe2\x80\x9d for the original band");
+    if (s.hasOriginal && s.original.fingerprint.empty()) names.push_back("\xe2\x80\x9c" + s.original.file + "\xe2\x80\x9d for the original " + (s.originalIsWhole ? "mix" : "band"));
     if (names.empty()) return {};
-    std::string t = "Song files do not contain recordings. Still needed as WAV: "; for (size_t i = 0; i < names.size(); i++) t += (i ? i + 1 == names.size() ? " and " : ", " : "") + names[i]; return t + ". Drop them onto the window.";
+    std::string t = "Song files do not contain recordings. Still needed as WAV or FLAC: "; for (size_t i = 0; i < names.size(); i++) t += (i ? i + 1 == names.size() ? " and " : ", " : "") + names[i]; return t + ". Drop them onto the window.";
 }
 
 Opened Library::openBuiltIn(const std::string& name) const {

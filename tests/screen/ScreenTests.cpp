@@ -1,0 +1,149 @@
+// Tests of the screen: presses the real buttons by the names a person reads, then looks at what became of the song.
+// The script runs beside the screen, and does each step on the screen's own thread. It needs a display, but no sound card.
+// Use: screen_tests [word in the test names] [--pictures folder]
+#include "MainScreen.h"
+#include "Import.h"
+#include "MixRules.h"
+#include "NoteFile.h"
+#include "Fingerprint.h"
+#include "Zip.h"
+
+#include <iostream>
+
+using namespace wb;
+
+namespace {
+int failures = 0; juce::File pictures;
+struct Failed : std::runtime_error { using runtime_error::runtime_error; };
+#define CHECK(x) do { if (!(x)) { failures++; std::cout << "    FAILED line " << __LINE__ << "  " << #x << std::endl; } } while (0)
+#define CHECK_SAME(a, b) do { const juce::String a_(a), b_(b); if (a_ != b_) { failures++; std::cout << "    FAILED line " << __LINE__ << "  " << #a << " is \"" << a_ << "\", expected \"" << b_ << "\"" << std::endl; } } while (0)
+
+// ---- a made-up song, delivered as stems: the guitar is late, and one sound of the original mix is in no stem
+Song madeUp() {
+    Song s; s.title = "Paper Lanterns"; s.timing = Timing(.5, { { 0, 120, 4, 4 } }); std::vector<Note> drums, bass, keys, extra;
+    for (int b = 0; b < 16; b++) { const bool loud = b >= 8; const double at = b * 16; const int root = (int[]) { 9, 5, 0, 7 }[b % 4]; for (int k = 0; k < 4; k++) { drums.push_back({ at + k * 4, .5, k % 2 ? 38. : 36., 100 }); drums.push_back({ at + k * 4 + 2, .5, 42, 70 }); if (loud) drums.push_back({ at + k * 4, .5, 42, 90 }); } for (int k = 0; k < 16; k += loud ? 2 : 4) bass.push_back({ at + k, loud ? 1.8 : 3.5, 36. + root, 95 });
+        for (int n : { 0, root == 9 ? 3 : 4, 7 }) if (loud) for (int k = 0; k < 16; k += 4) keys.push_back({ at + k, 1.8, 60. + (root + n) % 12, 80 }); else keys.push_back({ at, 15, 60. + (root + n) % 12, 75 }); if (b >= 12) for (int k = 0; k < 16; k += 2) extra.push_back({ at + k, .5, 70, 90 }); }
+    const auto add = [&](const char* name, Role r, std::vector<Note> n, double volume = 0) { Part p; p.id = s.newId(); p.name = name; p.role = r; p.volume = volume; p.source().sound = styles()[0].soundFor(r); p.notes = makeNotes(std::move(n)); s.parts.push_back(p); };
+    add("Drums", Role::drums, drums); add("Bass", Role::bass, bass); add("Keys", Role::keys, keys); add("Guitar", Role::guitar, keys, -5); add("Hidden", Role::percussion, extra, -6); s.seconds = 34; return s;
+}
+std::string wav(const Rendered& r, int64_t late = 0) {
+    std::string o; const auto n = (int64_t) r.left.size(); std::vector<float> a((size_t) n), b((size_t) n); for (int64_t i = late; i < n; i++) { a[(size_t) i] = (float) r.left[(size_t) (i - late)]; b[(size_t) i] = (float) r.right[(size_t) (i - late)]; }
+    WavWriter w([&](const uint8_t* d, size_t k) { o.append((const char*) d, k); }, 48000, Depth::bits24, n); w.write(a.data(), b.data(), (int) n); w.close(); return o;
+}
+juce::File delivery(const juce::File& room) {
+    const auto to = room.getChildFile("Paper Lanterns stems.zip"); if (to.existsAsFile()) return to; const Song s = madeUp(); Studio studio(4); MixPlan plan; plan.rate = { 48000 }; plan.seconds = s.seconds; plan.compressors = false; plan.volume = -9; plan.tail = 0; plan.pump = std::make_shared<Pump>(pumpNotes(s), s.bpm(), s.soundRate());
+    for (auto& p : s.parts) { Take t; t.audio = studio.waitFor(recipeOf(s, p, {})).audio; plan.parts.push_back({ { t }, plainStrip(p, true) }); } ZipWriter z(pathOf(to)); z.add("Paper Lanterns.wav", wav(renderMix(plan)));
+    for (size_t i = 0; i < s.parts.size(); i++) if (s.parts[i].name != "Hidden") { Rendered r = renderMix(plan, (int) i); const double g = decibels(-9); for (auto* c : { &r.left, &r.right }) for (auto& x : *c) x = (std::remove_reference_t<decltype(x)>) (x * g); z.add("Paper Lanterns (" + s.parts[i].name + ").wav", wav(r, s.parts[i].name == "Guitar" ? 610 : 0)); if (s.parts[i].name == "Bass") { Song one = s; one.parts = { s.parts[i] }; const auto m = writeNoteFile(one); z.add("Paper Lanterns (Bass).mid", std::string(m.begin(), m.end())); } }
+    z.finish(); return to;
+}
+
+// ---- hands and eyes
+struct Hands {
+    juce::File room; std::unique_ptr<Session> session; std::unique_ptr<MainScreen> screen; int shots = 0; juce::String name;
+    template <class F> auto on(F f) {                           // does this on the screen's thread, and waits for it
+        using R = decltype(f()); juce::WaitableEvent done; std::exception_ptr trouble;
+        if constexpr (std::is_void_v<R>) { juce::MessageManager::callAsync([&] { try { f(); } catch (...) { trouble = std::current_exception(); } done.signal(); }); if (!done.wait(60000)) throw Failed("the screen hangs"); if (trouble) std::rethrow_exception(trouble); }
+        else { std::optional<R> r; juce::MessageManager::callAsync([&] { try { r = f(); } catch (...) { trouble = std::current_exception(); } done.signal(); }); if (!done.wait(60000)) throw Failed("the screen hangs"); if (trouble) std::rethrow_exception(trouble); return *r; }
+    }
+    void open(int w = 1280, int h = 900) { on([&] { session = std::make_unique<Session>(room.getChildFile("Songs"), juce::File(), room.getChildFile("settings.json")); screen = std::make_unique<MainScreen>(*session); screen->setSize(w, h); screen->setVisible(true); session->start(); }); }
+    void close() { on([&] { screen.reset(); session.reset(); }); }
+    static void every(juce::Component& c, const std::function<void(juce::Component&)>& f) { if (!c.isVisible()) return; f(c); for (auto* k : c.getChildren()) every(*k, f); }
+    static juce::String nameOf(juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*>(&c)) if (b->getButtonText().isNotEmpty()) return b->getButtonText(); return c.getTitle(); }
+    // Finds what is visible under this name. Inside: only within the row of this part, or the box or panel of this name.
+    template <class T = juce::Component> T* find(const juce::String& what, const juce::String& inside = {}) {
+        juce::Component* from = screen.get(); if (inside.isNotEmpty()) { from = nullptr; every(*screen, [&](juce::Component& c) { if (!from && c.getTitle() == inside && c.getNumChildComponents() > 0) from = &c; }); if (!from) throw Failed(("there is no \"" + inside + "\"").toStdString()); }
+        T* found = nullptr; every(*from, [&](juce::Component& c) { if (!found && nameOf(c) == what) if (auto* t = dynamic_cast<T*>(&c)) found = t; }); return found;
+    }
+    template <class T = juce::Component> T& need(const juce::String& what, const juce::String& inside = {}) { if (auto* t = find<T>(what, inside)) return *t; throw Failed(("cannot find \"" + what + "\"" + (inside.isEmpty() ? juce::String() : " in \"" + inside + "\"")).toStdString()); }
+    bool sees(const juce::String& what, const juce::String& inside = {}) { return on([&] { return find(what, inside) != nullptr; }); }
+    bool reads(const juce::String& part) { return on([&] { bool yes = false; every(*screen, [&](juce::Component& c) { if (auto* w = dynamic_cast<Words*>(&c)) yes = yes || w->words.contains(part); }); return yes; }); }
+    void press(const juce::String& what, const juce::String& inside = {}) { on([&] { auto& b = need<juce::Button>(what, inside); if (!b.isEnabled()) throw Failed(("\"" + what + "\" cannot be pressed").toStdString()); if (b.getWidth() < 24 || b.getHeight() < 20) throw Failed(("\"" + what + "\" is too small to press").toStdString()); b.onClick ? b.onClick() : b.triggerClick(); }); settle(); }
+    void choose(const juce::String& what, const juce::String& item, const juce::String& inside = {}) { on([&] { auto& c = need<juce::ComboBox>(what, inside); for (int i = 0; i < c.getNumItems(); i++) if (c.getItemText(i) == item) { c.setSelectedId(c.getItemId(i), juce::sendNotificationSync); return; } throw Failed(("\"" + what + "\" has no \"" + item + "\"").toStdString()); }); settle(); }
+    void type(const juce::String& what, const juce::String& words, const juce::String& inside = {}) { on([&] { auto& t = need<juce::TextEditor>(what, inside); t.setText(words, juce::sendNotificationSync); if (t.onTextChange) t.onTextChange(); if (t.onReturnKey) t.onReturnKey(); }); settle(); }
+    void drop(const juce::File& f) { on([&] { screen->filesDropped({ f.getFullPathName() }, 100, 100); }); settle(); }
+    void settle() { on([] {}); on([] {}); }                     // whatever was put off until later is done as well
+    void until(const char* what, std::function<bool()> f, int seconds = 45) { for (int i = 0; i < seconds * 20; i++) { if (on([&] { return f(); })) { settle(); return; } juce::Thread::sleep(50); } throw Failed(std::string("waited too long until ") + what); }
+    void shot() { shots++; if (pictures == juce::File()) return; on([&] { const auto image = screen->createComponentSnapshot(screen->getLocalBounds(), true, 1); juce::FileOutputStream o(pictures.getChildFile(name.replaceCharacters(" ,:", "---") + "-" + juce::String(shots) + ".png")); o.setPosition(0); o.truncate(); juce::PNGImageFormat().writeImageToStream(image, o); }); }
+    Song song() { return on([&] { return session->song(); }); }
+    const Part part(const char* n) { const Song s = song(); for (auto& p : s.parts) if (p.name == n) return p; throw Failed(std::string("no part called ") + n); }
+    void bring() { drop(delivery(room.getParentDirectory())); until("the files were looked at", [&] { return find("Make a new song") != nullptr; }); shot(); press("Make a new song"); until("the song was opened", [&] { return session->hasSong() && !session->isBusy() && !find("Make a new song"); }); until("the stems were heard", [&] { return session->findings() && !session->hearing(); }); }
+};
+struct ScreenTest { const char* name; std::function<void(Hands&)> run; };
+std::vector<ScreenTest>& all() { static std::vector<ScreenTest> v; return v; }
+struct AddTest { AddTest(const char* n, std::function<void(Hands&)> f) { all().push_back({ n, std::move(f) }); } };
+#define JOIN2(a, b) a##b
+#define JOIN(a, b) JOIN2(a, b)
+#define TEST(name) static void JOIN(test_, __LINE__)(Hands&); static AddTest JOIN(add_, __LINE__)(name, JOIN(test_, __LINE__)); static void JOIN(test_, __LINE__)(Hands& h)
+
+// ---------------------------------------------------------------- the tests
+
+TEST("A dropped ZIP of stems becomes a song with speed, key and bars") {
+    h.open(); CHECK(h.sees("Open a song")); h.bring(); h.shot(); const Song s = h.song(); CHECK_SAME(s.title, "Paper Lanterns"); CHECK(s.parts.size() == 4 && s.hasOriginal && s.originalIsWhole && s.rate == 48000); CHECK(std::abs(s.bpm() - 120) < .1 && s.timing.beats() == 4); CHECK(std::abs(s.timing.secondsOfBar(0) - .5) < .03); CHECK(!s.guessedSpeed && s.toFind == 0);                 // the note file says how fast it is, so nothing is guessed
+    CHECK(h.part("Bass").notes && !h.part("Bass").notes->empty());
+    CHECK(h.sees("Hear the original mix") && !h.sees("Hear as finished song")); CHECK(!h.sees("Closest to Suno")); CHECK(h.reads("does not line up"));
+    h.press("Hear the original mix"); CHECK(h.on([&] { return h.session->desk().listening().compare; })); h.press("Hear the original mix"); CHECK(!h.on([&] { return h.session->desk().listening().compare; }));
+    h.close(); h.open(); h.until("the song was opened again", [&] { return h.session->hasSong(); }); CHECK(h.song().parts.size() == 4 && !h.song().toFind);
+}
+
+TEST("Checking the stems: line up, hear and add what is missing") {
+    h.open(); h.bring(); h.press("Check the stems"); h.until("the check was shown", [&] { return h.find("Line it up") != nullptr; }); h.shot(); CHECK(h.reads("Guitar is 13 ms late")); CHECK(h.sees("Add what is missing as a part"));
+    h.press("Hear what is missing"); CHECK(h.on([&] { return h.session->desk().listening().missing; })); h.press("Hear what is missing"); CHECK(!h.on([&] { return h.session->desk().listening().missing; }));
+    h.press("Line it up"); h.until("it was lined up", [&] { return h.session->song().parts[2].source().shift != 0 && !h.session->hearing(); }); CHECK(h.part("Guitar").source().shift == -610); h.until("it was checked again", [&] { return h.session->findingsFit(); }); h.shot(); CHECK(h.reads("The stems line up with the original mix.")); CHECK(!h.sees("Line it up"));
+    h.press("Add what is missing as a part"); h.until("the part was added", [&] { return h.session->song().parts.size() == 5 && !h.session->isBusy(); }); h.shot(); CHECK(h.song().parts.back().name == "Left out"); if (!h.sees("Check again")) h.press("Check the stems"); h.until("it was checked", [&] { return !h.session->hearing(); }); if (!h.on([&] { return h.session->findingsFit(); })) { h.press("Check again"); h.until("it was checked once more", [&] { return h.session->findingsFit(); }); } h.shot(); CHECK(h.on([&] { return h.session->findings()->missing < -80; }));
+    h.press("Undo"); CHECK(h.song().parts.size() == 4); h.press("Undo"); CHECK(h.part("Guitar").source().shift == 0); h.press("Redo"); CHECK(h.part("Guitar").source().shift == -610);
+}
+
+TEST("Correcting speed, bars and key by hand") {
+    h.open(); h.bring(); h.press("Speed, bars and key"); h.shot(); const Song before = h.song(); h.press("Half"); CHECK(std::abs(h.song().bpm() - before.bpm() / 2) < .01); CHECK(h.song().seconds == before.seconds); h.press("Double"); CHECK(std::abs(h.song().bpm() - before.bpm()) < .01);
+    h.type("Beats a minute", "121,5", "Speed, bars and key"); CHECK(std::abs(h.song().bpm() - 121.5) < 1e-9); h.press("Undo"); CHECK(h.song().timing == before.timing); h.choose("Beats in a bar", "3/4"); CHECK(h.song().timing.beats() == 3); h.press("Undo"); h.choose("Key", "F# minor"); CHECK(h.song().key.tonic == 6 && h.song().key.minor && !h.song().guessedKey);
+    h.on([&] { h.session->seek(3.25); }); h.press("Bar 1 starts here"); CHECK(std::abs(h.song().timing.secondsOfBar(0) - 3.25) < 1e-6); h.press("Undo"); const double one = h.song().timing.secondsOfBar(0); h.press("Start each bar one beat later"); CHECK(std::abs(std::fmod(h.song().timing.secondsOfBar(1) - one, 2) - .5) < .02); h.press("Undo");
+    h.on([&] { h.session->seek(24.6); }); h.press("A bar starts here"); { const Song s = h.song(); CHECK(std::abs(s.timing.secondsOfBar(s.nearestBar(24.6)) - 24.6) < 1e-6); } h.press("Click"); CHECK(h.on([&] { return h.session->desk().clicking(); })); h.press("Click"); if (h.sees("This is right")) h.press("This is right"); CHECK(!h.song().guessedSpeed && !h.song().guessedKey);
+    h.press("Listen again"); h.until("it was heard again", [&] { return !h.session->hearing() && h.session->song().toFind == 0; }); CHECK(std::abs(h.song().bpm() - 120) < .1); h.shot();
+}
+
+TEST("Naming, adding, moving and joining sections") {
+    h.open(); h.bring(); h.press("Sections"); h.shot(); const auto names = [&] { juce::String t; for (auto& x : h.song().sections) t << x.bar << " " << text(x.name) << ", "; return t; }; h.on([&] { h.session->edit([](Song& s) { s.sections = { { 0, "Intro" }, { 8, "Verse" } }; }); h.session->seek(h.session->song().timing.secondsOfBar(4) + .1); });
+    h.press("Start a new section here"); CHECK_SAME(names(), "0 Intro, 4 New section, 8 Verse, "); h.on([&] { h.need<juce::ComboBox>("Name of this section").setText("Bridge of sighs", juce::sendNotificationSync); }); h.settle(); CHECK_SAME(names(), "0 Intro, 4 Bridge of sighs, 8 Verse, "); h.on([&] { h.session->seek(h.session->song().timing.secondsOfBar(6)); }); h.press("Move its start here"); CHECK_SAME(names(), "0 Intro, 6 Bridge of sighs, 8 Verse, "); h.shot();
+    h.press("Join it to the one before"); CHECK_SAME(names(), "0 Intro, 8 Verse, "); CHECK(!h.song().guessedSections);
+}
+
+TEST("A part's settings: name, kind, colour, place in time, order, versions") {
+    h.open(); h.bring(); h.press("More", "Keys"); h.shot(); h.type("Name of the part", "Grand piano", "Keys"); CHECK_SAME(h.song().parts[3].name.c_str(), "Grand piano");
+    h.on([&] { h.screen->setSize(1280, 1500); }); h.shot(); const juce::String row = "Grand piano"; h.choose("Kind of part", "Strings", row); CHECK(h.song().parts[3].role == Role::strings); h.press("Move up", row); CHECK_SAME(h.song().parts[2].name.c_str(), "Grand piano"); h.press("Mute", row); CHECK(h.song().parts[2].muted); h.press("Mute", row); h.press("Solo", row); h.shot(); h.press("Solo", row);
+    h.press("+1 ms", row); CHECK(h.song().parts[2].source().shift == 48); h.press("Back to its own place", row); CHECK(h.song().parts[2].source().shift == 0); h.press("Remove this part", row); if (h.song().parts.size() == 4) h.press("Press again to remove", row); CHECK(h.song().parts.size() == 3); h.press("Undo"); CHECK(h.song().parts.size() == 4);
+}
+
+TEST("Another version of a part, chosen for one section") {
+    h.open(); h.bring(); h.on([&] { h.session->edit([](Song& s) { s.sections = { { 0, "Intro" }, { 8, "Verse" } }; }); }); const auto file = h.room.getChildFile("bass other take.wav"); { Rendered r; r.left.assign(48000 * 34, .1); r.right.assign(48000 * 34, .1); const auto w = wav(r); file.replaceWithData(w.data(), w.size()); }
+    h.drop(file); h.until("the file was looked at", [&] { return h.find("Add to this song") != nullptr; }); h.shot(); h.choose("What is bass other take.wav", "Version of Bass"); h.press("Add to this song"); h.until("it was added", [&] { return !h.session->isBusy() && !h.find("Add to this song"); }); CHECK(h.part("Bass").sources.size() == 2); CHECK(h.song().parts.size() == 4); h.on([&] { h.screen->setSize(1280, 1500); }); h.press("More", "Bass"); h.shot();
+}
+
+TEST("Saving: the whole song, a section, any bars; and packing the project") {
+    h.open(); h.bring(); h.on([&] { h.session->edit([](Song& s) { s.sections = { { 0, "Intro" }, { 8, "Verse" } }; }); }); const auto save = [&](const char* name) { const auto to = h.room.getChildFile(name); h.on([&] { Hands::every(*h.screen, [&](juce::Component& c) { if (auto* b = dynamic_cast<SaveBox*>(&c)) b->start(to); }); }); return to; }; const auto length = [&](const juce::File& zip, const char* path) { ZipReader z(pathOf(zip)); const auto at = h.room.getChildFile("out.wav"); for (auto& e : z.entries()) if (juce::String(e.name).endsWith(juce::String("/") + path)) { const auto d = z.read(e); at.replaceWithData(d.data(), d.size()); return readRecordingInfo(pathOf(at)).seconds(); } std::string all; for (auto& e : z.entries()) all += " " + e.name; throw Failed(std::string("the ZIP has no ") + path + ", only" + all); };
+    h.press("Save files"); h.on([&] { h.need<juce::ToggleButton>("Each part on its own").setToggleState(true, juce::sendNotificationSync); }); h.shot(); auto zip = save("all.zip"); h.until("it was saved", [&] { return !h.session->isBusy(); }); CHECK(h.reads("Saved.")); const double whole = length(zip, "Paper Lanterns.wav"); CHECK(whole >= 34 && whole < 45); { ZipReader z(pathOf(zip)); juce::String t; for (auto& e : z.entries()) t << e.name << "\n"; CHECK(t.contains("Bass.wav") && t.contains(".mid") && t.contains(".txt")); }
+    h.choose("How much of the song", "Verse, from 0:16 to 0:34"); zip = save("verse.zip"); h.until("it was saved", [&] { return !h.session->isBusy(); }); CHECK(std::abs(length(zip, "Paper Lanterns Verse.wav") - 17.5) < 1); h.choose("How much of the song", juce::CharPointer_UTF8("Other bars\xe2\x80\xa6")); h.shot(); h.on([&] { h.need<juce::TextEditor>("From bar").setText("5", false); h.need<juce::TextEditor>("Up to and including bar").setText("60", false); }); save("no.zip"); CHECK(h.reads("There are no such bars. This song has bars 1 to 1")); CHECK(!h.room.getChildFile("no.zip").exists());
+    h.on([&] { h.need<juce::TextEditor>("Up to and including bar").setText("6", false); }); zip = save("bars.zip"); h.until("it was saved", [&] { return !h.session->isBusy(); }); CHECK(std::abs(length(zip, "Paper Lanterns bars 5 to 6.wav") - 4) < .01); h.shot();
+    h.press("Close", "Save files"); juce::String trouble = "?"; const auto pack = h.room.getChildFile("project.zip"); h.on([&] { h.session->pack(pack, [&](juce::String t) { trouble = t; }); }); h.until("it was packed", [&] { return !h.session->isBusy() && trouble != "?"; }); CHECK_SAME(trouble, ""); const Song before = h.song();
+    h.close(); h.room = h.room.getChildFile("another computer"); h.room.createDirectory(); h.open(); h.drop(pack); h.until("it was looked at", [&] { return h.find("Open") != nullptr; }); h.shot(); h.press("Open"); h.until("it was opened", [&] { return h.session->hasSong() && !h.session->isBusy() && !h.find("Open"); }); const Song after = h.song(); CHECK_SAME(after.title.c_str(), before.title.c_str()); CHECK(after.parts == before.parts && after.timing == before.timing && after.sections == before.sections);
+}
+
+TEST("An empty part to write notes in, and small and dark windows") {
+    h.open(560, 900); h.bring(); h.shot(); h.on([&] { h.screen->setSize(760, 900); }); h.shot(); h.press("Save files"); h.shot(); CHECK(h.sees("Pack the whole project")); h.press("Close", "Save files"); h.press("Sound output"); h.shot();
+}
+
+struct Tests : juce::JUCEApplication, juce::Thread {
+    Tests() : Thread("script") {} const juce::String getApplicationName() override { return "screen_tests"; } const juce::String getApplicationVersion() override { return "1"; } bool moreThanOneInstanceAllowed() override { return true; }
+    void initialise(const juce::String&) override { juce::LookAndFeel::setDefaultLookAndFeel(&look); startThread(); } void shutdown() override { stopThread(5000); juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
+    void run() override {
+        const auto words = getCommandLineParameterArray(); juce::String wanted; bool list = false; for (int i = 0; i < words.size(); i++) if (words[i] == "--pictures" && i + 1 < words.size()) { pictures = juce::File::getCurrentWorkingDirectory().getChildFile(words[++i]); pictures.createDirectory(); } else if (words[i] == "--list") list = true; else wanted = words[i].unquoted();
+        const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("workbench-screen-" + juce::Uuid().toString()); int n = 0, ran = 0;
+        for (auto& t : all()) {
+            n++; if (list) { std::cout << n << " " << t.name << std::endl; continue; } if (wanted.isNotEmpty() && wanted != juce::String(n) && !juce::String(t.name).containsIgnoreCase(wanted)) continue; const int before = failures; const auto start = juce::Time::getMillisecondCounter(); std::cout << t.name << std::endl; ran++;
+            Hands h; h.name = t.name; h.room = base.getChildFile(juce::String(n)); h.room.createDirectory(); try { t.run(h); } catch (const std::exception& e) { failures++; std::cout << "    FAILED: " << e.what() << std::endl; h.name = "FAILED " + h.name; h.shot(); } h.close(); std::cout << "    " << (failures == before ? "ok" : "NOT OK") << " (" << (juce::Time::getMillisecondCounter() - start) / 1000. << " s)" << std::endl;
+        }
+        base.deleteRecursively(); if (!list) std::cout << ran << " tests run, " << failures << " checks failed" << std::endl; juce::MessageManager::callAsync([this] { setApplicationReturnValue(failures ? 1 : 0); quit(); });
+    }
+    Look look;
+};
+}
+START_JUCE_APPLICATION(Tests)

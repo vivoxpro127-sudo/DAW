@@ -2,6 +2,8 @@
 #pragma once
 #include "Song.h"
 
+#include <functional>
+
 namespace wb {
 
 class History {
@@ -13,6 +15,8 @@ public:
     // Nothing is added if nothing changed. Returns whether anything did.
     bool change(Song next, int gestureNumber = 0);
     void endGesture();
+    // Something the program found out by itself, not a change made by the owner: it is taken into every step, so undo does not take it back.
+    void revise(const std::function<void(Song&)>& f) { for (auto* v : { &before, &after, &lostRedo }) for (auto& s : *v) f(s); f(song); }
     int newGesture() { endGesture(); return ++counter; }
 
     bool canUndo() const { return !before.empty(); }

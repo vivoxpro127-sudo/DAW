@@ -73,8 +73,9 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
             }
         }
         const auto add = [&](const std::string& n, const void* d, size_t size) { out.begin(path(n), size); out.write(d, size); out.end(); };
-        if (c.notes) { const auto m = writeNoteFile(song); add(name + ".mid", m.data(), m.size()); }
-        if (c.song) { const std::string j = writeOldSong(song, song.builtIn.empty() ? "song" : song.builtIn).write(); add(name + " song file.json", j.data(), j.size()); }
+        Song part = song; if (c.to >= 0) { part = song.cut(c.from, c.to); if (!c.stretch.empty()) part.title += " " + c.stretch; }
+        if (c.notes) { const auto m = writeNoteFile(part); add(name + ".mid", m.data(), m.size()); }
+        if (c.song) { const std::string j = writeOldSong(part, part.builtIn.empty() ? "song" : part.builtIn).write(); add(name + " song file.json", j.data(), j.size()); }
         { const std::string t = sourceReport(song, c, report.warnings); add("About these files.txt", t.data(), t.size()); }
         say("Packing\xe2\x80\xa6"); if (out.zip) { out.zip->finish(); out.zip.reset(); }
         fs::rename(half, final, e); if (e) throw FileError("The file could not be put in place. It may be open in another program.");
@@ -88,7 +89,7 @@ std::string sourceReport(const Song& song, const SaveChoices& c, const std::vect
     const auto speed = [](double v) { char b[32]; std::snprintf(b, sizeof b, std::abs(v - std::round(v)) < .005 ? "%.0f" : "%.2f", v); return std::string(b); };
     line(song.title); line(std::string(song.title.empty() ? 0 : 40, '-')); line("Made with Song Workbench. The same song always gives the same files."); line("");
     line("Samples a second: " + thousands(rate) + ", never changed"); line("Sound files: WAV, " + std::string(c.depth == Depth::bits16 ? "16-bit" : c.depth == Depth::bits24 ? "24-bit" : "32-bit floating point"));
-    if (c.to >= 0) line("Stretch: " + c.stretch + ", from " + clock(c.from) + " to " + clock(std::min(c.to, song.seconds)) + " (the notes and the song file hold the whole song)");
+    if (c.to >= 0) line("Stretch: " + c.stretch + ", from " + clock(c.from) + " to " + clock(std::min(c.to, song.seconds)));
     const auto& f = song.timing.at(0); line("Speed: " + std::string(song.timing.steady() ? "" : "changes, on average ") + speed(song.timing.steady() ? song.timing.feltSpeed() : song.bpm()) + " beats a minute, " + std::to_string(f.beats) + "/" + std::to_string(f.unit) + (song.guessedSpeed ? " (worked out from the sound, not confirmed)" : ""));
     if (song.key.known()) line("Key: " + song.key.name() + (song.guessedKey ? " (worked out from the sound, not confirmed)" : ""));
     line("Whole song: " + std::string(song.compressors ? "with" : "without") + " the whole-song compressors, volume " + dB(song.volume)); if (c.mix) line("Final loudness step: " + std::string(c.finish ? "yes, to " + oneDecimal(kFinishedLoudness) + " LUFS with peaks below -1 dB" : "no, saved exactly as it plays"));

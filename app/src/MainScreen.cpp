@@ -2,8 +2,6 @@
 
 using namespace wb;
 
-static juce::String clock(double s) { const int n = (int) std::max(0., s); return juce::String(n / 60) + ":" + juce::String(n % 60).paddedLeft('0', 2); }
-
 // ---------------------------------------------------------------- the header
 
 PlayButton::PlayButton() : juce::Button("Play") { setMouseClickGrabsKeyboardFocus(false); setHasFocusOutline(true); setMouseCursor(juce::MouseCursor::PointingHandCursor); setTitle("Play"); }
@@ -26,17 +24,18 @@ Header::Header(Session& s) : session(s) {
 void Header::rebuild() {
     entries = session.songs(); songs.clear(juce::dontSendNotification); std::map<std::string, int> seen; for (auto& e : entries) seen[e.title]++;
     for (size_t i = 0; i < entries.size(); i++) { const auto& e = entries[i]; songs.addItem(seen[e.title] > 1 && !e.folder.empty() ? text(e.title) + "  (" + text(textFrom(e.folder.filename())) + ")" : text(e.title), (int) i + 1); if (session.hasSong() && e.folder == session.currentFolder()) songs.setSelectedId((int) i + 1, juce::dontSendNotification); }
-    songs.setTextWhenNothingSelected("Choose a song"); title = session.hasSong() ? text(session.song().title) : juce::String("Song workbench"); name.set(title); sections.clear(); lit = -1;
+    songs.setTextWhenNothingSelected("Choose a song"); title = session.hasSong() ? text(session.song().title) : juce::String("Song workbench"); name.set(title); sections.clear(); lit = -1; shown = session.hasSong() ? session.song().shownSections() : std::vector<Section>(); shownTiming = session.hasSong() ? session.song().timing : Timing();
     if (session.hasSong()) { const Song& song = session.song(); const auto all = song.shownSections(); for (size_t i = 0; i < all.size(); i++) { auto b = std::make_unique<Press>(text(all[i].name)); b->onHeader = b->quiet = true; b->textSize = 13; b->setTooltip(text(all[i].name)); b->setTitle("Jump to " + text(all[i].name)); b->onClick = [this, i] { session.seek(session.song().sectionStart((int) i)); }; strip.addAndMakeVisible(*b); sections.push_back(std::move(b)); } }
     refresh(); resized(); moved();
 }
 void Header::refresh() {
+    if (session.hasSong() && (session.song().shownSections() != shown || !(session.song().timing == shownTiming))) { rebuild(); return; }
     const bool on = session.hasSong(); const auto& l = session.desk().listening(); play.playing = session.desk().playing(); play.setTitle(play.playing ? "Pause" : "Play"); play.setEnabled(on); play.repaint(); save.setEnabled(on); repeat.setEnabled(on); finished.setEnabled(on);
-    repeat.setToggleState(session.desk().repeating(), juce::dontSendNotification); compare.setToggleState(l.compare, juce::dontSendNotification); finished.setToggleState(l.asFinished, juce::dontSendNotification); const bool can = on && session.song().hasOriginal; if (compare.isVisible() != can) { compare.setVisible(can); resized(); }
+    repeat.setToggleState(session.desk().repeating(), juce::dontSendNotification); compare.setToggleState(l.compare, juce::dontSendNotification); finished.setToggleState(l.asFinished, juce::dontSendNotification); const bool can = on && session.song().hasOriginal, even = on && session.song().finish; const juce::String words = can && session.song().originalIsWhole ? "Hear the original mix" : "Hear the original band"; if (compare.isVisible() != can || finished.isVisible() != even || compare.getButtonText() != words) { compare.setVisible(can); finished.setVisible(even); compare.setButtonText(words); compare.setTitle(words); compare.setTooltip(can && session.song().originalIsWhole ? "Swaps everything for the original mix, at the same place in the song. Press again to come back." : "Swaps the built-in band for the original recording. The vocals stay."); resized(); }
 }
 void Header::moved() {
     if (!session.hasSong()) { where.set({}); return; } const Song& s = session.song(); const double p = session.desk().position(); const auto all = s.shownSections(); const int k = s.sectionAt(p);
-    where.set(clock(p) + " of " + clock(s.seconds) + (k < (int) all.size() ? text(" \xc2\xb7 ") + text(all[(size_t) k].name) : juce::String()) + ", bar " + juce::String((int) (p / s.bar() + 1e-9) + 1));
+    where.set(clockText(p) + " of " + clockText(s.seconds) + (k < (int) all.size() ? text(" \xc2\xb7 ") + text(all[(size_t) k].name) : juce::String()) + ", bar " + juce::String(std::max(1, s.timing.barAt(p) + 1)));
     if (k != lit) { lit = k; for (size_t i = 0; i < sections.size(); i++) sections[i]->setToggleState((int) i == k, juce::dontSendNotification); if (k >= 0 && k < (int) sections.size() && strip.getWidth() > stripView.getWidth()) { const auto b = sections[(size_t) k]->getBounds(); if (b.getX() < stripView.getViewPositionX() || b.getRight() > stripView.getViewPositionX() + stripView.getWidth()) stripView.setViewPosition(b.getX() - 10, 0); } }
 }
 
@@ -48,7 +47,7 @@ void Header::resized() {
     else { name.setBounds(name.getBounds().withTrimmedRight(bw)); for (auto* b : { &sound, &save, &open }) { b->setBounds(top.removeFromRight(b->naturalWidth())); top.removeFromRight(8); } songs.setBounds(top.removeFromRight(200)); }
     r.removeFromTop(16); const bool small = w <= 620; const int round = small ? 68 : 88; play.setBounds(r.removeFromLeft(round).withSizeKeepingCentre(round, round)); r.removeFromLeft(small ? 12 : 18);
     auto line = r.removeFromTop(44); const bool below = getWidth() - 2 * sideFor(w) < 860; if (below) { where.setBounds(line); r.removeFromTop(6); line = r.removeFromTop(44); }
-    std::vector<Press*> right { &repeat }; if (compare.isVisible()) right.push_back(&compare); right.push_back(&finished); int sum = -8; for (auto* b : right) sum += b->naturalWidth() + 8; const float squeeze = std::min(1.f, (float) line.getWidth() / (float) sum);
+    std::vector<Press*> right { &repeat }; if (compare.isVisible()) right.push_back(&compare); if (finished.isVisible()) right.push_back(&finished); int sum = -8; for (auto* b : right) sum += b->naturalWidth() + 8; const float squeeze = std::min(1.f, (float) line.getWidth() / (float) sum);
     auto spot = below ? line : line.removeFromRight(sum); for (auto* b : right) { b->setBounds(spot.removeFromLeft((int) ((float) b->naturalWidth() * squeeze))); spot.removeFromLeft(8); } if (!below) where.setBounds(line.withTrimmedRight(12).withSizeKeepingCentre(line.getWidth() - 12, 24)); else where.setBounds(where.getBounds().withSizeKeepingCentre(where.getWidth(), 24));
     r.removeFromTop(8); stripView.setBounds(r.removeFromTop(w < 800 ? 48 : 52)); placeSections();
 }
@@ -58,12 +57,30 @@ void Header::placeSections() {
     const double room = stripView.getWidth() - 3. * (n - 1); double at = 0; for (int i = 0; i < n; i++) { const double w = room * (s.sectionEnd(i) - s.sectionStart(i)) / std::max(.001, s.seconds); sections[(size_t) i]->setBounds(juce::roundToInt(at), 0, std::max(4, juce::roundToInt(at + w) - juce::roundToInt(at)), h); at += w + 3; } strip.setSize(stripView.getWidth(), h);
 }
 
+// ---------------------------------------------------------------- the ruler and what belongs to it
+
+TimeBar::TimeBar(Session& s, TimeView& v) : ruler(s, v), session(s), view(v) {
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &facts, &ruler, &out, &in, &whole }) addAndMakeVisible(c); for (auto* b : { &facts, &out, &in, &whole }) b->textSize = 14; out.setButtonText(text("\xe2\x88\x92")); in.setButtonText("+"); out.textSize = in.textSize = 18; out.setTitle("Zoom out"); in.setTitle("Zoom in"); out.setTooltip("Zoom out (Ctrl and the minus key)"); in.setTooltip("Zoom in (Ctrl and the plus key)"); whole.setTooltip("Show the whole song (Ctrl and 0)");
+    const auto middle = [this] { const double p = session.desk().position(); return p >= view.from() && p <= view.to() ? p : (view.from() + view.to()) / 2; }; out.onClick = [this, middle] { view.zoom(.5, middle()); }; in.onClick = [this, middle] { view.zoom(2, middle()); }; whole.onClick = [this] { view.showWhole(); }; facts.setTooltip("Speed, bars and key. Press to correct them.");
+}
+void TimeBar::refresh() {
+    if (!session.hasSong()) return; const Song& s = session.song(); juce::String t; if (session.hearing()) t = text("Listening\xe2\x80\xa6"); else { const double v = s.timing.steady() ? s.timing.feltSpeed() : s.bpm() * 4 / Timing::beatSteps(s.timing.beats(), s.timing.unit()); t = juce::String(v, std::abs(v - std::round(v)) < .05 ? 0 : 1) + " beats/min"; if (s.key.known()) t << ", " << text(s.key.name()).replace(" major", "").replace(" minor", " min"); if (s.guessedSpeed || s.guessedKey) t << " ?"; }
+    facts.setButtonText(t); facts.setTitle(t); out.setEnabled(!view.isWhole()); whole.setEnabled(!view.isWhole()); ruler.refresh();
+}
+void TimeBar::resized() {
+    auto r = getLocalBounds(); const bool narrow = PartRow::narrow(getWidth()); if (narrow) { ruler.setBounds(r.removeFromTop(Ruler::height)); r.removeFromTop(6); auto l = r.removeFromTop(38); facts.setBounds(l.removeFromLeft(190)); whole.setBounds(l.removeFromRight(whole.naturalWidth(10))); l.removeFromRight(8); in.setBounds(l.removeFromRight(44)); l.removeFromRight(8); out.setBounds(l.removeFromRight(44)); return; }
+    const auto span = PartRow::laneSpan(getWidth()); ruler.setBounds(span.getStart(), 0, span.getLength(), Ruler::height); facts.setBounds(0, 0, 190, 38); auto l = juce::Rectangle<int>(span.getEnd() + 14, 0, getWidth() - span.getEnd() - 14, 38); out.setBounds(l.removeFromLeft(44)); l.removeFromLeft(8); in.setBounds(l.removeFromLeft(44)); l.removeFromLeft(8); whole.setBounds(l.removeFromLeft(whole.naturalWidth(10)));
+}
+
 // ---------------------------------------------------------------- the window's contents
 
-MainScreen::MainScreen(Session& s) : session(s), header(s) {
+MainScreen::MainScreen(Session& s) : session(s), time(s), header(s), bar(s, time), whole(s) {
+    addAndMakeVisible(bar); page.addAndMakeVisible(whole); time.onChange = [this] { bar.refresh(); for (auto& r : rows) r->viewChanged(); };
     setWantsKeyboardFocus(true); addAndMakeVisible(header); addAndMakeVisible(view); view.setViewedComponent(&page, false); view.setScrollBarsShown(true, false); view.setScrollBarThickness(12); addChildComponent(messageText); addChildComponent(messageClose); messageText.place = juce::Justification::centredLeft; messageClose.textSize = 14; messageClose.setTitle("Close this message"); messageClose.onClick = [this] { said({}); };
     page.addAndMakeVisible(stylesHeading); page.addAndMakeVisible(stylesNote); page.addChildComponent(noSongs);
-    for (auto& st : wb::styles()) { auto b = std::make_unique<Press>(text(st.name)); b->onClick = [this, &st] { session.edit([&](Song& x) { for (auto& p : x.parts) if (p.notes && p.role != Role::voice) p.source().sound = st.sounds[(size_t) p.role]; }); }; page.addAndMakeVisible(*b); styles.push_back(std::move(b)); }
+    for (auto& st : wb::styles()) { auto b = std::make_unique<Press>(text(st.name)); b->onClick = [this, &st] { session.edit([&](Song& x) { for (auto& p : x.parts) if (p.playsSounds() && *st.soundFor(p.role)) p.source().sound = st.soundFor(p.role); }); }; page.addAndMakeVisible(*b); styles.push_back(std::move(b)); }
+    for (auto* b : { &speed, &sections, &check, &add }) page.addAndMakeVisible(b); speed.onClick = [this] { openPanel(1); }; sections.onClick = [this] { openPanel(2); }; check.onClick = [this] { openPanel(3); }; bar.facts.onClick = [this] { if (panelOpen != 1) openPanel(1); view.setViewPosition(0, 0); }; add.onClick = [this] { addPart(); };
+    speed.setTooltip("See and correct how fast the song is, where its bars are, and its key"); sections.setTooltip("Name, add, move and remove sections such as verse and chorus"); check.setTooltip("Do the stems line up, and do they hold everything the original mix has?"); add.setTooltip("Another recording, or an empty part to write notes in");
     for (auto* b : { &undo, &redo, &again, &about }) page.addAndMakeVisible(b); page.addAndMakeVisible(saved); saved.place = juce::Justification::centredLeft; undo.setTooltip("Ctrl+Z"); redo.setTooltip("Ctrl+Shift+Z");
     undo.onClick = [this] { session.undo(); }; redo.onClick = [this] { session.redo(); }; about.onClick = [this] { showBox(std::make_unique<AboutBox>()); };
     again.onClick = [this] { if (!sure) { sure = true; startAgainLabel(); startTimer(4000); return; } stopTimer(); sure = false; session.startAgainOrRemove(); startAgainLabel(); };
@@ -78,14 +95,18 @@ void MainScreen::paintOverChildren(juce::Graphics& g) { if (!dropping) return; g
 void MainScreen::resized() {
     const int w = getWidth(); if (w < 50) return; auto r = getLocalBounds(); header.setBounds(r.removeFromTop(header.heightFor(w))); header.resized();
     if (messageText.isVisible()) { const int side = Header::sideFor(w), bw = messageClose.naturalWidth(), tw = w - 2 * side - bw - 14, h = std::max(40, messageText.heightFor(tw)); auto m = r.removeFromTop(h + 16).reduced(side, 8); messageClose.setBounds(m.removeFromRight(bw).withSizeKeepingCentre(bw, 40)); messageText.setBounds(m.withTrimmedRight(14)); }
+    bar.setVisible(session.hasSong()); if (session.hasSong()) { const int side = Header::sideFor(w); r.removeFromTop(10); bar.setBounds(r.removeFromTop(bar.heightFor(rowsWidth())).withX(side).withWidth(rowsWidth())); r.removeFromTop(4); bar.refresh(); }
     view.setBounds(r); layPage(); if (box) box->setBounds(getLocalBounds());
 }
+int MainScreen::rowsWidth() const { const int side = Header::sideFor(getWidth()), bars = view.getScrollBarThickness(); return std::max(300, getWidth() - bars - side - std::max(0, side - bars)); }
 void MainScreen::layPage() {
-    noSongs.setVisible(!session.hasSong()); for (juce::Component* c : std::initializer_list<juce::Component*> { &stylesHeading, &stylesNote, &undo, &redo, &again }) c->setVisible(session.hasSong()); for (auto& b : styles) b->setVisible(session.hasSong());
-    const int w = view.getWidth() - view.getScrollBarThickness(), side = Header::sideFor(getWidth()), in = std::max(300, w - side - std::max(0, side - view.getScrollBarThickness())); int y = 18;
+    const bool built = session.hasSong() && std::any_of(session.song().parts.begin(), session.song().parts.end(), [](auto& p) { return p.playsSounds(); });
+    noSongs.setVisible(!session.hasSong()); for (juce::Component* c : std::initializer_list<juce::Component*> { &undo, &redo, &again, &speed, &sections, &add, &whole }) c->setVisible(session.hasSong()); check.setVisible(session.hasSong() && session.song().hasStems()); stylesHeading.setVisible(built); stylesNote.setVisible(built); for (auto& b : styles) b->setVisible(built);
+    const int side = Header::sideFor(getWidth()), in = rowsWidth(); int y = 14;
     if (!session.hasSong()) { noSongs.setBounds(side, 24, in, noSongs.heightFor(in)); about.setBounds(side, noSongs.getBottom() + 20, about.naturalWidth(), 44); page.setSize(view.getWidth(), about.getBottom() + 40); return; }
-    stylesHeading.setBounds(side, y, in, 26); y += 28; stylesNote.setBounds(side, y, in, stylesNote.heightFor(in)); y = stylesNote.getBottom() + 8; int x = 0; for (auto& b : styles) { const int bw = b->naturalWidth(); if (x + bw > in && x > 0) { x = 0; y += 52; } b->setBounds(side + x, y, bw, 44); x += bw + 8; } y += 44 + 20;
-    for (auto& r : rows) { const int h = r->heightFor(in); r->setBounds(side, y, in, h); y += h; } y += 18; x = 0;
+    { Flow f({ side, y, in, 0 }, true); f.add(speed, 42); f.add(sections, 42); f.add(check, 42); f.add(add, 42); y += f.height() + 10; } if (panel) { const int h = panel->heightFor(in); panel->setBounds(side, y, in, h); y += h + 12; }
+    int x = 0; if (built) { stylesHeading.setBounds(side, y, in, 26); y += 28; stylesNote.setBounds(side, y, in, stylesNote.heightFor(in)); y = stylesNote.getBottom() + 8; for (auto& b : styles) { const int bw = b->naturalWidth(); if (x + bw > in && x > 0) { x = 0; y += 52; } b->setBounds(side + x, y, bw, 44); x += bw + 8; } y += 44 + 16; }
+    for (auto& r : rows) { const int h = r->heightFor(in); r->setBounds(side, y, in, h); y += h; } { const int h = whole.heightFor(in); whole.setBounds(side, y, in, h); y += h; } y += 14; x = 0;
     for (auto* b : { &undo, &redo, &again, &about }) { const int bw = b->naturalWidth(); if (x + bw > in && x > 0) { x = 0; y += 52; } b->setBounds(side + x, y, bw, 44); x += bw + 8; }
     if (x + 300 > in) { y += 50; x = 0; } saved.setBounds(side + x + 4, y + 11, in - x - 4, 24); page.setSize(view.getWidth() - 0, y + 44 + 40);
 }
@@ -96,7 +117,23 @@ bool MainScreen::shortcut(const juce::KeyPress& k) {
     if (code == juce::KeyPress::spaceKey && !m.isAnyModifierKeyDown()) { session.playOrPause(); return true; }
     if (m.isCommandDown() && !m.isAltDown() && (code == 'Z' || code == 'z')) { if (m.isShiftDown()) session.redo(); else session.undo(); return true; }
     if (m.isCommandDown() && !m.isAltDown() && (code == 'Y' || code == 'y')) { session.redo(); return true; }
+    if (session.hasSong() && m.isCommandDown() && !m.isAltDown()) { const double p = session.desk().position(), at = p >= time.from() && p <= time.to() ? p : (time.from() + time.to()) / 2; const auto c = k.getTextCharacter(); if (c == '+' || c == '=' || code == juce::KeyPress::numberPadAdd || code == '=' || code == '+') { time.zoom(2, at); return true; } if (c == '-' || code == '-' || code == juce::KeyPress::numberPadSubtract) { time.zoom(.5, at); return true; } if (c == '0' || code == '0' || code == juce::KeyPress::numberPad0) { time.showWhole(); return true; } }
+    if ((code == 'T' || code == 't') && !m.isAnyModifierKeyDown() && panelOpen == 1) if (auto* q = dynamic_cast<SpeedPanel*>(panel.get())) return q->tapped();
     return false;
+}
+
+void MainScreen::openPanel(int which) {
+    panel.reset(); panelOpen = panelOpen == which ? 0 : which; if (panelOpen == 1) panel = std::make_unique<SpeedPanel>(session); else if (panelOpen == 2) panel = std::make_unique<SectionsPanel>(session); else if (panelOpen == 3) panel = std::make_unique<CheckPanel>(session);
+    if (panel) { page.addAndMakeVisible(*panel); if (panelOpen == 3 && !session.findingsFit() && !session.hearing()) session.hear(Song::findPlaces); panel->onHeight = [this] { layPage(); }; } else if (session.desk().listening().missing) session.desk().setMissing(false);
+    if (panelOpen == 3 && message.contains("Check the stems")) { message = {}; showMessage(); }                   // it asked for this panel
+    speed.setToggleState(panelOpen == 1, juce::dontSendNotification); sections.setToggleState(panelOpen == 2, juce::dontSendNotification); check.setToggleState(panelOpen == 3, juce::dontSendNotification); layPage(); if (session.hasSong()) songChanged();
+}
+void MainScreen::addPart() {
+    juce::PopupMenu m; m.addItem(1, text("Recordings\xe2\x80\xa6")); juce::PopupMenu empty; for (int i = 0; i < roleCount; i++) empty.addItem(10 + i, startFor((Role) i).label); m.addSubMenu("An empty part, to write notes in", empty);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&add), [safe = juce::Component::SafePointer<MainScreen>(this)](int r) {
+        if (!safe || r == 0) return; if (r == 1) { safe->showBox(std::make_unique<OpenBox>(safe->session)); return; } const Role role = (Role) (r - 10); int id = 0;
+        safe->session.edit([&](Song& s) { const auto& d = startFor(role); Part p; p.id = id = s.newId(); p.name = d.label; for (int n = 2; std::any_of(s.parts.begin(), s.parts.end(), [&](auto& q) { return q.name == p.name; }); n++) p.name = d.label + (" " + std::to_string(n)); p.role = role; const bool stems = s.hasStems(); p.volume = d.volume; p.pump = stems ? 0 : d.pump; p.space = d.space; p.notes = makeNotes({}); p.source().sound = p.isVoice() ? "voice-guide" : wb::styles()[0].soundFor(role); s.parts.push_back(std::move(p)); });
+        safe->toggleRow(id); });
 }
 
 void MainScreen::showBox(std::unique_ptr<Box> b) {
@@ -113,21 +150,21 @@ void MainScreen::toggleRow(int id) { openPart = openPart == id ? 0 : id; for (au
 // ---------------------------------------------------------------- news from the session
 
 void MainScreen::songOpened() {
-    if (openFolder != session.currentFolder()) { openPart = 0; openFolder = session.currentFolder(); view.setViewPosition(0, 0); }
-    rows.clear(); if (session.hasSong()) for (auto& p : session.song().parts) { rows.push_back(std::make_unique<PartRow>(session, p.id, [this](int id) { toggleRow(id); })); page.addAndMakeVisible(*rows.back()); }
+    if (openFolder != session.currentFolder()) { openPart = 0; openFolder = session.currentFolder(); view.setViewPosition(0, 0); time.songOpened(); if (panelOpen) { const int was = panelOpen; panelOpen = 0; panel.reset(); if (was == 1 || was == 2) openPanel(was); else openPanel(0); } }
+    rows.clear(); const bool compact = session.hasSong() && session.song().parts.size() > 8; if (session.hasSong()) for (auto& p : session.song().parts) { rows.push_back(std::make_unique<PartRow>(session, time, p.id, compact, [this](int id) { toggleRow(id); })); page.addAndMakeVisible(*rows.back()); }
     bool still = false; for (auto& r : rows) if (r->id == openPart) { r->setOpen(true); still = true; } if (!still) openPart = 0;
     for (auto& b : styles) b->setEnabled(session.hasSong()); header.rebuild(); sure = false; stopTimer(); startAgainLabel(); resized(); songChanged(); soundsChanged();
 }
 void MainScreen::songChanged() {
-    for (auto& r : rows) r->refresh(); header.refresh(); undo.setEnabled(session.canUndo()); redo.setEnabled(session.canRedo()); const auto& all = wb::styles(); for (size_t i = 0; i < styles.size(); i++) styles[i]->setToggleState(session.hasSong() && session.song().holdsStyle(all[i]), juce::dontSendNotification);
+    if (!session.hasSong()) { header.refresh(); return; } for (auto& r : rows) r->refresh(); header.refresh(); bar.refresh(); whole.refresh(); if (panel) panel->refresh(); layPage(); showMessage(); undo.setEnabled(session.canUndo()); redo.setEnabled(session.canRedo()); const auto& all = wb::styles(); for (size_t i = 0; i < styles.size(); i++) styles[i]->setToggleState(session.hasSong() && session.song().holdsStyle(all[i]), juce::dontSendNotification);
     const auto t = session.savedMessage(); saved.error = t != "Your changes are kept automatically."; saved.set(session.hasSong() ? t : juce::String());
 }
-void MainScreen::soundsChanged() { for (auto& r : rows) r->soundsChanged(); header.refresh(); showMessage(); }
-void MainScreen::moved() { header.moved(); for (auto& r : rows) r->moved(); }
+void MainScreen::soundsChanged() { for (auto& r : rows) r->soundsChanged(); whole.refresh(); header.refresh(); showMessage(); }
+void MainScreen::moved() { header.moved(); if (session.hasSong()) { if (session.desk().playing()) time.follow(session.desk().position()); bar.ruler.moved(); if (panel) panel->moved(); } for (auto& r : rows) r->moved(); }
 void MainScreen::said(const juce::String& s) { message = s; showMessage(); }
 void MainScreen::showMessage() {
     juce::String t = message, original; if (session.hasSong() && session.song().hasOriginal && (session.desk().listening().compare || !session.desk().originalState().waiting)) original = text(session.desk().originalState().message);
-    if (t.isEmpty()) t = original; if (t.isEmpty() && session.hasSong() && session.desk().measuring()) t = text("Measuring how loud the finished song will be\xe2\x80\xa6");
+    if (t.isEmpty()) t = original; if (t.isEmpty() && session.hasSong() && session.desk().measuring()) t = text("Measuring how loud the finished song will be\xe2\x80\xa6"); if (t.isEmpty() && session.hasSong() && session.hearing()) t = text("Listening to the stems to work out speed, bars, key and sections, and whether they line up. You can play the song meanwhile\xe2\x80\xa6");
     const bool show = t.isNotEmpty(); if (t == messageText.words && show == messageText.isVisible()) return; messageText.set(t); messageText.setVisible(show); messageClose.setVisible(show && t == message); resized(); repaint();
 }
 
@@ -137,12 +174,7 @@ void MainScreen::lookChanged() { if (auto* l = dynamic_cast<Look*>(&getLookAndFe
 
 void MainScreen::filesDropped(const juce::StringArray& f, int, int) { dropping = false; repaint(); take(f); }
 void MainScreen::take(const juce::StringArray& names) {
-    if (box && !box->mayClose()) return; juce::File song; juce::Array<juce::File> wavs; juce::StringArray others;
-    for (auto& n : names) { juce::File f(n); if (f.isDirectory() && f.getChildFile("project.json").existsAsFile()) f = f.getChildFile("project.json"); if (f.hasFileExtension("mid;midi;json;zip")) { if (song == juce::File()) song = f; else others.add(f.getFileName()); } else if (f.hasFileExtension("wav")) wavs.add(f); else others.add(f.getFileName()); }
-    if (!others.isEmpty()) said(text("\xe2\x80\x9c") + others.joinIntoString(text("\xe2\x80\x9d, \xe2\x80\x9c")) + text("\xe2\x80\x9d cannot be used. The program takes MIDI files, song files, ZIPs saved by the workbench, and recordings as WAV."));
-    if (song != juce::File()) { auto b = std::make_unique<OpenBox>(session); juce::File v, o; for (auto& w : wavs) { const auto n = w.getFileNameWithoutExtension().toLowerCase(); const bool sung = n.contains("voc") || n.contains("voice") || n.contains("sing"); if (sung ? v == juce::File() : o != juce::File() && v == juce::File()) v = w; else if (o == juce::File()) o = w; } b->use(song, v, o); showBox(std::move(b)); return; }
-    if (wavs.isEmpty()) return; const auto rest = session.fillMissing(wavs); if (rest.isEmpty()) { showBox(nullptr); return; }
-    if (rest.size() > 1) said("One recording at a time, please: say what each one is. Separate tracks as parts of their own come in a later stage.");
-    const auto forNew = [this](juce::File w) { juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainScreen>(this), w] { if (!safe) return; auto b = std::make_unique<OpenBox>(safe->session); b->use({}, w, {}); safe->showBox(std::move(b)); }); };
-    showBox(std::make_unique<RecordingBox>(session, juce::File(rest[0]), forNew));
+    if (box && !box->mayClose()) return; juce::StringArray rest; juce::Array<juce::File> sounds; for (auto& n : names) { juce::File f(n); if (f.hasFileExtension("wav;flac")) sounds.add(f); else rest.add(n); }
+    rest.addArray(session.fillMissing(sounds)); if (rest.isEmpty()) { showBox(nullptr); return; }             // recordings that the open song was waiting for
+    auto* open = dynamic_cast<OpenBox*>(box.get()); if (!open) { auto b = std::make_unique<OpenBox>(session); open = b.get(); showBox(std::move(b)); } open->look(rest);
 }

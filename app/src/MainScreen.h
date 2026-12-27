@@ -2,6 +2,7 @@
 #pragma once
 #include "Boxes.h"
 #include "PartRow.h"
+#include "SongPanels.h"
 
 class PlayButton : public juce::Button {
 public:
@@ -19,7 +20,17 @@ private:
     void placeSections();
     float titleSize(int width) const { return juce::jlimit(24.f, 38.f, (float) width * .044f); }
     Session& session; std::vector<wb::Library::Entry> entries; juce::String title; PlayButton play; Press repeat { "Repeat section" }, compare { "Hear the original band" }, finished { "Hear as finished song" }; Words where { {}, lettering(16, Weight::heavy) };
-    juce::Component strip; juce::Viewport stripView; std::vector<std::unique_ptr<Press>> sections; int lit = -1; Words name { {}, lettering(30, Weight::title) };
+    juce::Component strip; juce::Viewport stripView; std::vector<std::unique_ptr<Press>> sections; int lit = -1; std::vector<wb::Section> shown; wb::Timing shownTiming; Words name { {}, lettering(30, Weight::title) };
+};
+
+// Stays in place above the parts: speed and key, the ruler, and zooming. It lines up with the pictures of the parts below.
+class TimeBar : public juce::Component {
+public:
+    TimeBar(Session&, TimeView&);
+    void refresh(); int heightFor(int width) const { return PartRow::narrow(width) ? Ruler::height + 48 : Ruler::height; } void resized() override;
+    Press facts { "" }; Ruler ruler;
+private:
+    Session& session; TimeView& view; Press out { "" }, in { "" }, whole { "Whole song" };
 };
 
 class MainScreen : public juce::Component, public juce::FileDragAndDropTarget, private Session::Listener, private juce::Timer {
@@ -34,10 +45,10 @@ public:
     void take(const juce::StringArray& files);
 private:
     void songOpened() override; void songChanged() override; void soundsChanged() override; void moved() override; void said(const juce::String&) override; void timerCallback() override;
-    void showBox(std::unique_ptr<Box>); void layPage(); void startAgainLabel(); void toggleRow(int id); void showMessage();
-    Session& session; Header header; juce::TooltipWindow tips { this, 600 };
+    void showBox(std::unique_ptr<Box>); void layPage(); void startAgainLabel(); void toggleRow(int id); void showMessage(); void openPanel(int which); void addPart(); int rowsWidth() const;
+    Session& session; TimeView time; Header header; TimeBar bar; juce::TooltipWindow tips { this, 600 };
     struct Page : juce::Component {} page; juce::Viewport view; Words stylesHeading { "Band style", lettering(18, Weight::heavy) }, stylesNote { "One press changes every instrument. You can still pick each sound yourself below.", lettering(14), true };
-    Words noSongs { text("No songs here yet. Press \xe2\x80\x9cOpen a song\xe2\x80\x9d, or drop a MIDI file, a song file or a ZIP from the workbench onto this window."), lettering(16, Weight::strong) };
-    std::vector<std::unique_ptr<Press>> styles; std::vector<std::unique_ptr<PartRow>> rows; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
+    Words noSongs { text("No songs here yet. Press \xe2\x80\x9cOpen a song\xe2\x80\x9d, or drop the stems of any song onto this window: a ZIP, a folder, or loose WAV or FLAC files. MIDI files, song files and packed projects open too."), lettering(16, Weight::strong) };
+    std::vector<std::unique_ptr<Press>> styles; std::vector<std::unique_ptr<PartRow>> rows; WholeSong whole; Press speed { "Speed, bars and key" }, sections { "Sections" }, check { "Check the stems" }, add { "Add a part" }; std::unique_ptr<SongPanel> panel; int panelOpen = 0; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
     juce::String message; Words messageText { {}, lettering(15, Weight::strong) }; Press messageClose { "Close" }; std::unique_ptr<Box> box; bool dropping = false, sure = false; wb::fs::path openFolder; int openPart = 0;
 };

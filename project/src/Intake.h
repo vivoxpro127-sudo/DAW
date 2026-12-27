@@ -5,13 +5,15 @@
 
 namespace wb {
 
-enum class What { stem, whole, band, notes, songFile, project, analysis, lossy, ignored, unknown };     // band: everything but the vocals in one file
+// band: everything but the vocals in one file. bandToCompare: the same, but only to compare with, when the owner says so
+enum class What { stem, whole, band, bandToCompare, notes, songFile, project, analysis, lossy, ignored, unknown };
 
 struct Known {
     What what = What::unknown; Role role = Role::other; bool sure = false;       // sure: the name says it
     std::string name;                                                            // to show, for a stem or for notes
     int set = 0;                                                                 // 0: the main stems. Above 0: another set of the same song, from its own folder
     std::string from;                                                            // that folder's name
+    int part = 0;                                                                // set by the owner: this is another version of that part
 };
 // paths: with their folders, "/" between them. The answers are in the same order.
 std::vector<Known> recognise(const std::vector<std::string>& paths);

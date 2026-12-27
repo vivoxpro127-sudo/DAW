@@ -55,4 +55,26 @@ Timing Timing::withBarAt(int bar, double at) const {
     return Timing(start(), std::move(c));
 }
 
+Timing Timing::countedFrom(double from) const {
+    std::vector<Tempo> c; const double end = table->step.back() + table->changes.back().steps(); double at = from;
+    for (int k = 0; k == 0 || at < end + table->changes.back().steps(); k++) { const Tempo& t = this->at(std::max(0, barOfStep(at + .001))); const double next = at + t.steps(); c.push_back({ k, t.steps() * 15 / (seconds(next) - seconds(at)), t.beats, t.unit }); at = next; }
+    return Timing(seconds(from), std::move(c));
+}
+Timing Timing::withBarOneAt(double at) const {
+    if (steady()) return withStart(at);
+    const double beat = beatSteps(beats(), unit()), from = std::round(steps(at) / beat) * beat; Timing t = countedFrom(from); std::vector<Tempo> c = t.table->changes; const Tempo first = c[0]; const double length = t.secondsOfBar(1) - at;
+    if (length > .05) { if (c.size() < 2 || c[1].bar != 1) c.insert(c.begin() + 1, Tempo { 1, first.bpm, first.beats, first.unit }); c[0].bpm = first.steps() * 15 / length; }       // the first bar takes up the small difference
+    return Timing(at, std::move(c));
+}
+Timing Timing::withBarsMoved(double by) const {
+    const double bar = at(0).steps(); double s = by; while (seconds(s) < 0) s += bar;
+    return steady() ? withStart(seconds(s)) : countedFrom(s);
+}
+Timing Timing::withSpeedTimes(double f) const {
+    if (steady()) return Timing(table->changes[0].bpm * f, beats(), unit(), start());
+    std::vector<Tempo> c; if (f > 1) { const int n = (int) std::lround(f); for (auto& x : table->changes) c.push_back({ x.bar * n, x.bpm * n, x.beats, x.unit }); return Timing(start(), std::move(c)); }
+    const int n = (int) std::lround(1 / f), last = table->changes.back().bar; for (int k = 0; k * n <= last + n; k++) { const Tempo& t = at(k * n); c.push_back({ k, t.steps() * 15 / (secondsOfBar((k + 1) * n) - secondsOfBar(k * n)), t.beats, t.unit }); }
+    return Timing(start(), std::move(c));
+}
+
 } // namespace wb

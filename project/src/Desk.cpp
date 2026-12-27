@@ -130,8 +130,8 @@ void Desk::setClick(bool on) { click = on; placeClick(); changeCount++; }
 void Desk::setAsFinished(bool on) { listen.asFinished = on; refresh(false, false); }
 
 void Desk::previewNote(const Part& p, const Note& n) {
-    if (sound->playing() || p.isRecording()) return;
-    PartRequest q; q.sound = p.source().sound; q.bpm = song.bpm(); q.seconds = 1.4; q.rate = song.soundRate(); q.placement = song.placement;
+    if (sound->playing()) return;
+    PartRequest q; q.sound = standIn(p); q.bpm = song.bpm(); q.seconds = 1.4; q.rate = song.soundRate(); q.placement = song.placement;
     q.notes = std::make_shared<std::vector<Note>>(std::vector<Note> { { 0, p.isDrums() ? 1 : std::min(6., n.length), n.pitch, n.strength, {}, 0 } });
     sound->preview(buildPart(q));
 }

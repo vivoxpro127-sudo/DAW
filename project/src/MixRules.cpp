@@ -10,6 +10,12 @@ bool heard(const Song& s, const Part& p, const Listening& l) {
 bool originalHeard(const Song& s, const Listening& l) { return s.hasOriginal && (l.missing || (l.compare && !(l.solo && s.find(l.solo)))); }
 bool countsAsStem(const Part& p) { return !p.spare && std::any_of(p.sources.begin(), p.sources.end(), [](auto& q) { return q.kind == Source::Kind::recording && q.ownLevel; }); }
 
+std::string standIn(const Part& p) {
+    if (!p.isRecording()) return p.source().sound;
+    for (auto& q : p.sources) if (q.kind == Source::Kind::sound) return q.sound;
+    return p.isVoice() ? "voice-guide" : styles()[0].soundFor(p.role);
+}
+
 Part asStem(Part p) {
     const auto stem = [&](int k) { return p.sources[(size_t) k].kind == Source::Kind::recording && p.sources[(size_t) k].ownLevel; };
     if (!stem(p.chosen)) for (int i = 0; i < (int) p.sources.size(); i++) if (stem(i)) { p.chosen = i; break; }
