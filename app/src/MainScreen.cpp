@@ -64,7 +64,7 @@ TimeBar::TimeBar(Session& s, TimeView& v) : ruler(s, v), session(s), view(v) {
     const auto middle = [this] { const double p = session.desk().position(); return p >= view.from() && p <= view.to() ? p : (view.from() + view.to()) / 2; }; out.onClick = [this, middle] { view.zoom(.5, middle()); }; in.onClick = [this, middle] { view.zoom(2, middle()); }; whole.onClick = [this] { view.showWhole(); }; facts.setTooltip("Speed, bars and key. Press to correct them.");
 }
 void TimeBar::refresh() {
-    if (!session.hasSong()) return; const Song& s = session.song(); juce::String t; if (session.hearing()) t = text("Listening\xe2\x80\xa6"); else { const double v = s.timing.steady() ? s.timing.feltSpeed() : s.bpm() * 4 / Timing::beatSteps(s.timing.beats(), s.timing.unit()); t = juce::String(v, std::abs(v - std::round(v)) < .05 ? 0 : 1) + " beats/min"; if (s.key.known()) t << ", " << text(s.key.name()).replace(" major", "").replace(" minor", " min"); if (s.guessedSpeed || s.guessedKey) t << " ?"; }
+    if (!session.hasSong()) return; const Song& s = session.song(); juce::String t; if (session.hearing() & (Song::findSpeed | Song::findKey)) t = text("Listening\xe2\x80\xa6"); else { const double v = s.timing.steady() ? s.timing.feltSpeed() : s.bpm() * 4 / Timing::beatSteps(s.timing.beats(), s.timing.unit()); t = juce::String(v, std::abs(v - std::round(v)) < .05 ? 0 : 1) + " beats/min"; if (s.key.known()) t << ", " << text(s.key.name()).replace(" major", "").replace(" minor", " min"); if (s.guessedSpeed || s.guessedKey) t << " ?"; }
     facts.setButtonText(t); facts.setTitle(t); out.setEnabled(!view.isWhole()); whole.setEnabled(!view.isWhole()); ruler.refresh();
 }
 void TimeBar::resized() {
@@ -164,7 +164,8 @@ void MainScreen::moved() { header.moved(); if (session.hasSong()) { if (session.
 void MainScreen::said(const juce::String& s) { message = s; showMessage(); }
 void MainScreen::showMessage() {
     juce::String t = message, original; if (session.hasSong() && session.song().hasOriginal && (session.desk().listening().compare || !session.desk().originalState().waiting)) original = text(session.desk().originalState().message);
-    if (t.isEmpty()) t = original; if (t.isEmpty() && session.hasSong() && session.desk().measuring()) t = text("Measuring how loud the finished song will be\xe2\x80\xa6"); if (t.isEmpty() && session.hasSong() && session.hearing()) t = text("Listening to the stems to work out speed, bars, key and sections, and whether they line up. You can play the song meanwhile\xe2\x80\xa6");
+    if (t.isEmpty()) t = original; if (t.isEmpty() && session.hasSong() && session.desk().measuring()) t = text("Measuring how loud the finished song will be\xe2\x80\xa6"); if (t.isEmpty() && session.hasSong() && session.hearing()) { const int f = session.hearing(); juce::StringArray w; if (f & Song::findSpeed) w.add("speed and bars"); if (f & Song::findKey) w.add("key"); if (f & Song::findSections) w.add("sections"); juce::String all = w.joinIntoString(", "); if (w.size() > 1) all = w.joinIntoString(", ", 0, w.size() - 1) + " and " + w[w.size() - 1];
+        t = "Listening to the stems to " + (w.isEmpty() ? juce::String() : "work out " + all) + (f & Song::findPlaces ? juce::String(w.isEmpty() ? "" : ", and to ") + "check whether they line up" : juce::String()) + text(". You can play the song meanwhile\xe2\x80\xa6"); }
     const bool show = t.isNotEmpty(); if (t == messageText.words && show == messageText.isVisible()) return; messageText.set(t); messageText.setVisible(show); messageClose.setVisible(show && t == message); resized(); repaint();
 }
 
