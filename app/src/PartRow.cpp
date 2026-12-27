@@ -22,9 +22,9 @@ PartSettings::PartSettings(Session& s, int part) : session(s), id(part), nameLab
     if (p.isRecording()) {
         const auto one = [&](const char* label, const char* tip, double seconds) { auto b = std::make_unique<Press>(text(label)); b->textSize = 14; b->setTooltip(text(tip)); b->onClick = [this, seconds] { const double r = session.song().soundRate().perSecond; nudge(std::abs(seconds) < 1e-9 ? 0 : std::abs(seconds) < 5e-5 ? (seconds < 0 ? -1 : 1) : (int64_t) std::llround(seconds * r)); }; addAndMakeVisible(*b); nudges.push_back(std::move(b)); };
         one("\xe2\x88\x92" "10 ms", "Ten thousandths of a second earlier", -.01); one("\xe2\x88\x92" "1 ms", "One thousandth of a second earlier", -.001); one("\xe2\x88\x92" "1 sample", "The smallest step there is, earlier", -1e-5); one("+1 sample", "The smallest step there is, later", 1e-5); one("+1 ms", "One thousandth of a second later", .001); one("+10 ms", "Ten thousandths of a second later", .01);
-        placeLabel.setVisible(true); placeNow.setVisible(true); back.onClick = [this] { session.editPart(id, [](Part& q) { q.source().shift = 0; }); };
+        placeLabel.setVisible(true); placeNow.setVisible(true); back.onClick = [this] { session.edit([this](Song& s) { if (const auto* q = s.find(id)) s.moveStem(id, -q->source().shift); }); };
         counts.setVisible(session.song().hasOriginal); counts.setTooltip("Switch this off for a recording that holds the same music as other parts, such as a whole band in one file. It is then left out when the stems are added up and compared with the original mix."); counts.onClick = [this] { session.editPart(id, [](Part& q) { q.spare = !q.spare; }); };
-        original.setVisible(session.song().hasStems() && session.song().parts.size() > 1); original.setTooltip("For a recording of the finished song that was taken for a stem. It is then only used to compare with, and no longer plays along. Undo brings it back."); original.onClick = [this] { later([this] { session.useAsOriginal(id); }); };
+        original.setVisible(session.song().hasStems() && session.song().parts.size() > 1 && !p.from && !p.band); original.setTooltip("For a recording of the finished song that was taken for a stem. It is then only used to compare with, and no longer plays along. Undo brings it back."); original.onClick = [this] { later([this] { session.useAsOriginal(id); }); };
     }
     if (p.sources.size() > 1) {
         for (size_t i = 0; i < p.sources.size(); i++) { const auto& q = p.sources[i]; version.addItem(q.kind == Source::Kind::sound ? (isOwn(q.sound) ? juce::String("Made to resemble the stem") : text("Built-in: ") + recipeFor(q.sound).name) : text(q.label.empty() ? q.file : q.label), (int) i + 1); }
@@ -33,7 +33,7 @@ PartSettings::PartSettings(Session& s, int part) : session(s), id(part), nameLab
     }
     add.setTooltip("Another recording of the same part, for example from another split. You can choose between them, section by section."); add.onClick = [this] { chooser = std::make_unique<juce::FileChooser>("Choose another version of this part", juce::File(session.setting("openFolder").toString()), "*.wav;*.flac"); chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) { if (c.getResult() == juce::File()) return; auto& ses = session; ses.say(text("Adding the recording\xe2\x80\xa6")); ses.addVersion(id, c.getResult(), [&ses](juce::String t) { if (t.isNotEmpty()) ses.say(t); }); }); };
     const auto move = [this](int by) { later([this, by] { session.edit([&](Song& x) { for (int i = 0; i < (int) x.parts.size(); i++) if (x.parts[(size_t) i].id == id) { if (i + by >= 0 && i + by < (int) x.parts.size()) std::swap(x.parts[(size_t) i], x.parts[(size_t) (i + by)]); return; } }); }); };
-    up.onClick = [move] { move(-1); }; down.onClick = [move] { move(1); }; remove.setTooltip("Undo brings it back. Its recording stays in the project folder."); remove.onClick = [this] { later([this] { session.edit([this](Song& x) { std::erase_if(x.parts, [this](auto& q) { return q.id == id; }); }); }); };
+    up.onClick = [move] { move(-1); }; down.onClick = [move] { move(1); }; remove.setTooltip("Undo brings it back. Its recording stays in the project folder."); remove.onClick = [this] { later([this] { session.edit([this](Song& x) { x.removePart(id); }); }); };
     if (p.isRecording()) try { const auto i = readRecordingInfo(Library::recording(session.currentFolder(), p.source())); fileInfo.set(text(p.source().file) + ", " + text(i.describe()) + ", " + clockText(i.seconds(), true) + " long. Copied exactly as it was, and never changed."); } catch (const std::exception&) { fileInfo.set(text(p.source().file)); }
     refresh();
 }
@@ -45,7 +45,7 @@ void PartSettings::link(juce::TextEditor& t, std::function<std::string&(Part&)> 
     t.onTextChange = [this, &t, value] { if (!typing) typing = session.newGesture(); session.editPart(id, [&](Part& p) { value(p) = plain(t.getText()); }, typing); };
     t.onFocusLost = [this] { if (typing) { typing = 0; session.endGesture(); } }; t.onReturnKey = t.onEscapeKey = [this] { if (auto* p = getParentComponent()) p->grabKeyboardFocus(); if (typing) { typing = 0; session.endGesture(); } };
 }
-void PartSettings::nudge(int64_t by) { session.editPart(id, [by](Part& p) { p.source().shift += by; }); }
+void PartSettings::nudge(int64_t by) { session.edit([this, by](Song& s) { s.moveStem(id, by); }); }
 int PartSettings::sectionBar(int by) const { const Song& s = session.song(); const auto all = s.shownSections(); const int k = s.sectionAt(session.desk().position()) + by; return k < (int) all.size() ? all[(size_t) k].bar : s.bars() + 1; }
 
 void PartSettings::refresh() {
@@ -98,12 +98,17 @@ void PartRow::link(juce::Slider& s, std::function<double&(Part&)> value) {
     s.onValueChange = [this, &s, value] { session.editPart(id, [&](Part& p) { value(p) = s.getValue(); }, gesture); };
 }
 
+// A row that is silent although it is not muted says what plays instead of it.
+static juce::String whatPlaysInstead(const Song& s, const Part& p, const Listening& l) {
+    if (p.muted || l.missing || l.compare || (l.solo && s.find(l.solo))) return {}; if (l.stems) return p.from ? "Its stem plays instead" : "";
+    const Part* q = s.insteadOf(p); return q ? text("\xe2\x80\x9c") + text(q->name) + text("\xe2\x80\x9d plays instead") : juce::String();
+}
 void PartRow::refresh() {
     const Part* p = session.song().find(id); if (!p) return; const auto& listen = session.desk().listening();
     if (const auto name = text(p->name); name != getTitle() || mute.getTitle().isEmpty()) { setTitle(name); mute.setTitle("Mute " + name); solo.setTitle("Hear only " + name); more.setTitle("More for " + name); sound.setTitle(name + " sound"); volume.setTitle(name + " volume"); }
     if (sound.isVisible()) { const int k = chosenItem(*p); if (sound.getSelectedId() != k) sound.setSelectedId(k, juce::dontSendNotification); }
     if (!volume.isMouseButtonDown()) volume.setValue(p->volume, juce::dontSendNotification); repaint(volumeLabel); repaint(nameArea);
-    mute.setToggleState(p->muted, juce::dontSendNotification); solo.setToggleState(listen.solo == id, juce::dontSendNotification); lane.setHeard(heard(session.song(), *p, listen));
+    mute.setToggleState(p->muted, juce::dontSendNotification); solo.setToggleState(listen.solo == id, juce::dontSendNotification); lane.setHeard(heard(session.song(), *p, listen), whatPlaysInstead(session.song(), *p, listen));
     Part copy = *p; for (auto& k : knobs) if (!k.slider->isMouseButtonDown()) k.slider->setValue(k.value(copy), juce::dontSendNotification);
     lane.refresh(); if (settings) settings->refresh(); if (editor) editor->refresh();
 }
@@ -164,7 +169,7 @@ void PartRow::resized() {
 void PartRow::paint(juce::Graphics& g) {
     const auto& c = Colours::now(); const Part* p = session.song().find(id); if (!p) return; g.setColour(c.line); g.fillRect(0.f, 0.f, (float) getWidth(), 1.5f);
     g.setColour(partColour(*p)); g.fillRoundedRectangle(nameArea.withWidth(14).withSizeKeepingCentre(14, 14).toFloat(), 4); g.setColour(c.ink); g.setFont(lettering(16, Weight::heavy)); g.drawFittedText(text(p->name), nameArea.withTrimmedLeft(22), juce::Justification::centredLeft, 1, .8f);
-    g.setColour(c.dim); if (!sound.isVisible()) { g.setFont(lettering(14)); juce::String t = p->source().ownLevel ? "Stem" : p->isVoice() ? "Recorded vocals" : "Recording"; if (p->source().shift) t << ", moved"; if (!p->label.empty()) t = text(p->label); g.drawText(t, sound.getBounds(), juce::Justification::topLeft); }
+    g.setColour(c.dim); if (!sound.isVisible()) { g.setFont(lettering(14)); const auto& all = session.song().parts; juce::String t = p->band ? "The song without the voices" : p->from ? "What is left of the stem" : p->muted && std::any_of(all.begin(), all.end(), [&](auto& q) { return q.from == id && !q.muted; }) ? "Stem, taken apart above" : p->source().ownLevel ? "Stem" : p->isVoice() ? "Recorded vocals" : "Recording"; if (p->source().shift) t << ", moved"; if (!p->label.empty()) t = text(p->label); g.drawText(t, sound.getBounds(), juce::Justification::topLeft); }
     g.setFont(lettering(13)); g.drawText("Volume " + (p->volume == 0 ? juce::String("0 dB") : signedText(p->volume) + " dB"), volumeLabel, juce::Justification::centredLeft);
     if (!open) return; g.setColour(c.soft); g.fillRoundedRectangle(moreArea.toFloat(), 14);
     g.setColour(c.ink); g.setFont(lettering(16, Weight::heavy)); for (auto& [t, a] : headings) g.drawText(t, a, juce::Justification::centredLeft);

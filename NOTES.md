@@ -13,7 +13,9 @@ A standalone Windows 11 music program. **The goal since 27 December 2026 (the ow
 - **Stage 3 (stems): version 0.3.1.** Its checks of the stems against the original mix were what the owner stopped: "We're getting lost in endless checks and validations. That is not the point of this."
 - **The new goal (27 December 2026).** The owner's words: "The goal should be to input the stems, which I've shown I can source from Google Colab notebook. Convert them into MIDI files and assign virtual instruments with virtual effects. I can hear for myself whether the result is acceptable. It's not necessary to validate that step. So I'm giving you complete authority to completely redesign this entire project if that's what it takes." And: "That's all I plan to drop into the program. The program has to do everything else, including convert to MIDI." So the eight stages no longer count.
 - **Version 0.4.0: built, sent to the owner** (27 December 2026). What it does, how well, and what is unfinished: `docs/version-0.4/1-results.md`.
-- **Next:** what the owner hears in their own song decides. Likely: several instruments out of one "other" stem, better notes in slow songs, the owner's own VST3 plug-ins, presets and templates, an installer, a user guide.
+- **The owner tried 0.4.0 on their real song** (27 December 2026): the bass is good; the drums are wrong and the synths have gaps; `instrumental.wav` must be treated as the whole track without the vocals; if no accurate notes can be made, keep the stem; no list of songs, just drop the stems (and the original, if needed).
+- **Version 0.5.0** answers those four points: `docs/version-0.5/1-results.md`.
+- **Next:** what the owner hears decides. After that: the owner's own VST3 plug-ins, presets and templates, an installer, a user guide.
 
 What the owner said that shapes later work:
 
@@ -22,7 +24,10 @@ What the owner said that shapes later work:
   - The owner's stems come from their own Colab notebook (python-audio-separator 0.49.2). It writes `stems/`, `analysis.json` and `warped/` (time-stretched copies, never used here). A corrected copy was made for them: a ZIP with `stems/`, maybe `stems finer/`, `analysis.json`, `original.wav` or `.flac`, and `notes.mid` if there is one. It has only been tested with a stand-in splitter. It is not in this repository.
   - Other songs come from Suno, up to 12 stems, sometimes with MIDI.
   - **Notes must be worked out from the audio** (26 December 2026). Suno MIDI is only a bonus: not every song comes from Suno, and the owner gets 20 downloads a month there. So finding notes has to work without any MIDI (it does since 0.4.0).
-  - The notebook writes `out/<title>/stems/` with `vocals.wav`, `drums.wav`, `bass.wav`, `other.wav` and `instrumental.wav`, and does nothing with MIDI. Exactly these files get dropped. The program ignores `instrumental.wav` when the others are there.
+  - The notebook writes `out/<title>/stems/` with `vocals.wav`, `drums.wav`, `bass.wav`, `other.wav` and `instrumental.wav`, and does nothing with MIDI. Exactly these files get dropped. `instrumental.wav` is everything but the vocals, so the program keeps it as a muted row (`Part::band`). `other.wav` holds the synths.
+  - **All their tracks are built alike** (27 December 2026): "the main elements are added every 16 bars, or minor elements are added every 8 bars, and it's really quite repeatable and easy to learn as a pattern after that. [...] you can assume that all the following tracks will stick to this pattern". And: "Once a consistent pattern has emerged, anything that is missing can be filled in a logical fashion."
+  - Their choices for the sound: instruments use **the sounds from the stems**; **one row per synth**; what the notes do not explain goes in **a quiet row** of its own. Kick drums hold a steady volume, other drums repeat their volume pattern, and the brightness of the original must stay.
+  - **Stop tuning on made-up songs, and ask before guessing** about anything that changes the sound.
   - No go-ahead is needed for each step any more, but keep telling cost and licence of outside parts, and say plainly what is unfinished.
 
 ## Rules that must never be broken
@@ -46,6 +51,7 @@ What the owner said that shapes later work:
 | `docs/stage-2/1-results.md` | What stage 2 delivers, how close it is, what is unproven, listening list |
 | `docs/stage-3/1-results.md` | The same for stage 3 |
 | `docs/version-0.4/1-results.md` | What 0.4.0 does, how well, and what is unfinished |
+| `docs/version-0.5/1-results.md` | What 0.5.0 changes, how well it does, when a stem is kept, and what is unfinished |
 | `docs/build-and-run.md` | Steps for the owner to run or build it |
 
 ## Decisions
@@ -79,7 +85,7 @@ Still wanted from the owner: both listening lists, and a ZIP of a real song.
 | Folder | Contents |
 |---|---|
 | `engine/` | The sound: instruments, effects, mixer, WAV, ZIP. No screen, no JUCE |
-| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). Dropped files (`Intake` names them, `Import` makes the song). Listening (`Detect` finds beats, `Ear` the rest). **Stems to notes and instruments:** `Convert` runs it all; `NoteModel` and `NoteFinder` find notes, `DrumFinder` drums, `Attack` exact moments, `Learn` makes instruments and kits, `Taught` holds what was taught. No JUCE |
+| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). Dropped files (`Intake` names them, `Import` makes the song). Listening (`Detect` finds beats, `Ear` the rest). **Stems to notes and instruments:** `Convert` runs it all; `Loops` works out drums and synths of songs built from loops; for the rest `NoteModel` and `NoteFinder` find notes, `DrumFinder` drums, `Attack` exact moments, `Learn` makes instruments and kits, `Taught` holds what was taught. No JUCE |
 | `app/` | The window and the sound card, with JUCE 9.0.7. `Session` joins the song, the sound and the files; `SoundOutput` is the only code that touches a sound card. `Timeline` draws ruler and waveforms, `SongPanels` holds the panels for speed, sections and checks, `Boxes` the windows for opening and saving |
 | `tests/`, `tools/test.sh` | Automatic tests. `tests/screen/` presses the real buttons of the real screen, without a sound card (`screen_tests`, `--list`, `--pictures <folder>`). `tools/reference/` makes the browser and Node references |
 | `tools/rate-rule.cmake` | Stops the build if a banned, rate-changing piece is used |
@@ -118,7 +124,7 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - The original misreads note files that contain "system messages": later notes land in the wrong place. Here they are read properly (fault F12, found in stage 2).
 - JUCE's sole-use mode passes the exact rate on, and has no conversion. Its ASIO code quietly takes another rate if the wanted one is missing, and does not notice a driver that accepts a rate but reports another. So `SoundOutput` checks the list before opening and the rate after opening, times a low-delay driver in silence before its first use, keeps timing the card while it plays, and reports a card that stops asking for sound.
 - Role words that name singers are not in this repository. They live in `voice-words.txt` in the `builtin` folder beside the program, one per line.
-- `builtin/` beside the program holds the supplied song (`highlighter.json`, and its recordings as WAV if there are any). It is never committed.
+- `builtin/` beside the program held the supplied song up to 0.4 (`highlighter.json`, and its recordings as WAV if there are any). It is never committed.
 - `WORKBENCH_HOME` (an environment variable) moves songs and settings to a test folder.
 - Fonts: Figtree and Unbounded are used if their `.ttf` files (Regular, SemiBold, ExtraBold; SemiBold) are in `app/assets/fonts`. Without them the program uses Segoe UI, which Windows has.
 
@@ -149,6 +155,18 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - **Effects** at rest change nothing, bit for bit. Playing equals saving, so no effect may move by itself: Width first had a slow wobble, which depended on when you pressed Play.
 - MIDI files use 4,800 ticks per beat. 24,000 made long songs look damaged to some programs.
 - The made drum kits are WAV files in `Instruments/` inside the project folder, and go along when a project is packed. Projects are version 3; versions 1 and 2 open.
+
+## Technical facts found for version 0.5
+
+- **`Loops`** (drums, and every stem that is not bass or voice). A picture of the stem, laid exactly on the sixteenth notes, is cut into blocks of 8 bars. Each block becomes one loop of 1, 2 or 4 bars, the middle of its repeats. A small network (`Net`) learns up to 28 drum or 48 synth sounds together with their places; alike ones are joined, sounds that always come together are glued, unclear ones are split. The loops are laid over the whole song again: levels that are nearly equal become equal, gaps in a steady drum pattern are filled. Then every sound is cut out of the stem, all of them are played, compared with the stem and corrected, four times.
+- **Before all that** the stem is compared with itself one loop later (`itself`). Below `kRepeats` it has no pattern, and the older way is used. `canLoop`: the song needs one number of beats in every bar.
+- **Keep the stem or not:** `closeEnough` in `Convert.h`. The notes are played and must reach .6 (drums .7) and 95% of `itself`. Measured on the owner's song: drums .79 with `itself` .75; 0.4.0 reached .70. A howl through noise reaches .66 with 48 sounds although it has no pattern, which is why a fixed limit alone is not enough.
+- **Sounds.** `KitSound`: key, take, usual drum, name, and the other notes in it if it is a chord. The part plays them through `ownKit`, each at its own pitch. A key that never occurs borrows its neighbour's sound, moved in pitch by changing its tones, not its speed. For another instrument and for MIDI files `writtenOut` turns chords into all their notes. `soundRows` gives the rows of the note editor.
+- **Rows.** `Part::from` is the stem that a row was made of, `Part::band` marks the whole track without the vocals. `Song::insteadOf` says what is heard instead of a part, so that nothing is heard twice. `moveStem` and `removePart` take the rows along.
+- **Synths** are sorted into rows by when they play, not by how they sound. Sounds without a clear pitch go to "Effects".
+- **The start.** The program opens without a song (`DropHere`). The last one is offered as "Go on with ...". Highlighter no longer comes with the program; `Library` can still open it.
+- Projects are version 4. Versions 1 to 3 open.
+- The owner's real stems are private and were only in the session's scratch folder. Never commit them or anything cut from them, nor the title.
 
 ## Trying the Windows program on Linux
 

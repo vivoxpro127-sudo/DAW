@@ -29,13 +29,13 @@ const std::vector<Style>& styles() {
 bool sameNotes(const Notes& a, const Notes& b) {
     if (a == b) return true;
     if (!a || !b || a->size() != b->size()) return false;
-    for (size_t i = 0; i < a->size(); i++) { const auto &x = (*a)[i], &y = (*b)[i]; if (x.start != y.start || x.length != y.length || x.pitch != y.pitch || x.strength != y.strength || x.word != y.word) return false; }
+    for (size_t i = 0; i < a->size(); i++) { const auto &x = (*a)[i], &y = (*b)[i]; if (x.start != y.start || x.length != y.length || x.pitch != y.pitch || x.strength != y.strength || x.word != y.word || x.take != y.take) return false; }
     return true;
 }
 
 bool Part::operator==(const Part& o) const {
     return id == o.id && name == o.name && role == o.role && volume == o.volume && pump == o.pump && space == o.space && tone == o.tone && position == o.position && muted == o.muted && colour == o.colour && label == o.label && spare == o.spare
-        && playing == o.playing && effects == o.effects && ownKit == o.ownKit && (own == o.own || (own && o.own && *own == *o.own)) && sources == o.sources && chosen == o.chosen && picks == o.picks && sameNotes(notes, o.notes);
+        && playing == o.playing && effects == o.effects && ownKit == o.ownKit && kitSounds == o.kitSounds && from == o.from && band == o.band && (own == o.own || (own && o.own && *own == *o.own)) && sources == o.sources && chosen == o.chosen && picks == o.picks && sameNotes(notes, o.notes);
 }
 int Part::stem() const { for (int i = 0; i < (int) sources.size(); i++) if (sources[(size_t) i].kind == Source::Kind::recording && sources[(size_t) i].ownLevel) return i; return -1; }
 
@@ -69,7 +69,7 @@ std::vector<Section> Song::shownSections() const {
 int Song::sectionAt(double at) const { const auto s = shownSections(); int k = 0; for (size_t i = 0; i < s.size(); i++) if (at >= timing.secondsOfBar(s[i].bar) - .02) k = (int) i; return k; }
 bool Song::useAsOriginal(int part) {
     Part* p = find(part); if (!p || p->stem() < 0) return false; Source q = p->isRecording() ? p->source() : p->sources[(size_t) p->stem()]; q.shift = 0; q.label.clear(); original = q; hasOriginal = originalIsWhole = true; originalLeftOut.clear(); matchOriginal = !q.ownLevel;
-    if (p->notes && !p->notes->empty() && !p->ownSound()) p->muted = p->spare = true; else std::erase_if(parts, [&](auto& x) { return x.id == part; }); return true;
+    if (p->notes && !p->notes->empty() && !p->ownSound()) p->muted = p->spare = true; else { std::erase_if(parts, [part](auto& x) { return x.from == part; }); removePart(part); } return true;
 }
 std::string Song::dropDouble() {
     if (!hasOriginal || !originalIsWhole || original.fingerprint.empty()) return {}; int stems = 0; for (auto& p : parts) stems += p.stem() >= 0 && !p.spare; if (stems < 2) return {};
@@ -81,7 +81,7 @@ Song Song::cut(double from, double to) const {
     std::vector<Tempo> v { timing.at(bar) }; v[0].bar = 0; for (auto& t : timing.changes()) if (t.bar > bar) { v.push_back(t); v.back().bar -= bar; } const double start = timing.secondsOfBar(bar) - begin; c.timing = Timing(start < .001 ? 0 : start, v);
     const double a = timing.steps(begin), b = timing.steps(begin + c.seconds), zero = timing.stepOfBar(bar);
     for (auto& p : c.parts) {
-        if (p.notes) { std::vector<Note> n; for (auto x : *p.notes) { const double end = x.start + x.length; if (x.start >= b - 1e-6 || (x.start < a - 1e-3 && (p.isDrums() || end < a + .1))) continue; const double s = std::max(x.start, a); x.length = std::min(end, b) - s; x.start = s - zero; if (std::abs(x.start) < 1e-3) x.start = 0; n.push_back(x); } p.notes = makeNotes(std::move(n)); }
+        if (p.notes) { std::vector<Note> n; for (auto x : *p.notes) { const double end = x.start + x.length; if (x.start >= b - 1e-6 || (x.start < a - 1e-3 && (p.lanes() || end < a + .1))) continue; const double s = std::max(x.start, a); x.length = std::min(end, b) - s; x.start = s - zero; if (std::abs(x.start) < 1e-3) x.start = 0; n.push_back(x); } p.notes = makeNotes(std::move(n)); }
         std::vector<Pick> k; if (p.sourceAt(bar) != p.chosen) k.push_back({ 0, p.sourceAt(bar) }); for (auto& x : p.picks) if (x.bar > bar && timing.secondsOfBar(x.bar) < begin + c.seconds) k.push_back({ x.bar - bar, x.source }); p.picks = k;
         for (auto& q : p.sources) if (q.kind == Source::Kind::recording) q.shift -= first;
     }
@@ -103,6 +103,15 @@ void Song::setSpeed(const Timing& to) { const double room = seconds - notesEnd()
 std::vector<Note> Song::evenNotes(const std::vector<Note>& v) const { return wb::evenNotes(v, timing); }
 Part* Song::find(int id) { for (auto& p : parts) if (p.id == id) return &p; return nullptr; }
 const Part* Song::find(int id) const { return const_cast<Song*>(this)->find(id); }
+const Part* Song::insteadOf(const Part& p) const {
+    if (p.from) if (const Part* s = find(p.from); s && !s->muted && s->isRecording()) return s;
+    if (!p.band && !p.isVoice()) for (auto& q : parts) if (q.band && !q.muted && q.isRecording()) return &q; return nullptr;
+}
+void Song::removePart(int id) { std::erase_if(parts, [&](auto& p) { return p.id == id; }); for (auto& p : parts) if (p.from == id) p.from = 0; }
+void Song::moveStem(int id, int64_t by) {
+    const double seconds = (double) by / soundRate().perSecond; const auto notes = [&](Part& p) { std::vector<Note> v; for (auto n : *p.notes) { const double at = timing.seconds(n.start), end = timing.seconds(n.start + n.length); n.start = std::max(timing.firstStep(), timing.steps(at + seconds)); n.length = std::max(.05, timing.steps(end + seconds) - n.start); v.push_back(std::move(n)); } p.notes = makeNotes(std::move(v)); };
+    for (auto& p : parts) if (p.id == id) { if (p.stem() >= 0) p.sources[(size_t) (p.isRecording() ? p.chosen : p.stem())].shift += by; if (p.notes && !p.kitSounds.empty()) notes(p); } else if (p.from == id) { for (auto& q : p.sources) if (q.kind == Source::Kind::recording) q.shift += by; if (p.notes) notes(p); }
+}
 int Song::newId() const { int n = 1; for (auto& p : parts) n = std::max(n, p.id + 1); return n; }
 
 bool Song::holdsStyle(const Style& s) const {
@@ -120,6 +129,18 @@ std::vector<Note> sameMoments(const std::vector<Note>& v, const Timing& from, co
     if (from == to) return v; std::vector<Note> o = v;
     for (auto& n : o) { const double a = to.steps(from.seconds(n.start)), b = to.steps(from.seconds(n.start + n.length)); n.start = std::round(a * 1e5) / 1e5; n.length = std::max(1e-3, std::round((b - a) * 1e5) / 1e5); }
     return o;
+}
+
+std::vector<SoundRow> soundRows(const Part& p, bool toWriteOn) {
+    struct Usual { Drum kind; const char* name; double pitch; bool always; }; static const Usual usual[] = { { Drum::crash, "Crash", 49, true }, { Drum::ride, "Ride", 51, false }, { Drum::openHat, "Open hat", 46, true }, { Drum::hat, "Hi-hat", 42, true }, { Drum::shaker, "Shaker", 70, false }, { Drum::tom, "Tom", 47, true }, { Drum::rim, "Rim", 37, false }, { Drum::clap, "Clap", 39, true }, { Drum::snare, "Snare", 38, true }, { Drum::kick, "Kick", 36, true } };
+    std::vector<SoundRow> rows; if (!p.kitSounds.empty()) { if (!p.isDrums()) for (auto& k : p.kitSounds) rows.push_back({ k.name, (double) k.key, k.take }); else for (auto& u : usual) for (auto& k : p.kitSounds) if (drumFor(k.as) == u.kind) rows.push_back({ k.name, (double) k.key, k.take }); return rows; }
+    for (auto& u : usual) if ((toWriteOn && u.always) || (p.notes && std::any_of(p.notes->begin(), p.notes->end(), [&](auto& n) { return drumFor(n.pitch) == u.kind; }))) rows.push_back({ u.name, u.pitch, -1 }); return rows;
+}
+int soundRow(const std::vector<SoundRow>& rows, const Note& n) {
+    for (size_t i = 0; i < rows.size(); i++) if (rows[i].take < 0 ? drumFor(rows[i].pitch) == drumFor(n.pitch) : rows[i].pitch == std::round(n.pitch) && rows[i].take == n.take) return (int) i; return -1;
+}
+std::vector<Note> writtenOut(const std::vector<Note>& v, const std::vector<KitSound>& sounds, bool usual) {
+    std::vector<Note> o; for (auto n : v) { for (auto& k : sounds) if (k.key == (int) std::lround(n.pitch) && k.take == n.take) { if (usual) n.pitch = k.as; n.take = 0; for (int key : k.also) { Note x = n; x.pitch = key; x.tag = 0; o.push_back(std::move(x)); } break; } o.push_back(std::move(n)); } return o;
 }
 
 Notes makeNotes(std::vector<Note> v) {

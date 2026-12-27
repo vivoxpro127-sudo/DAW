@@ -59,9 +59,9 @@ public:
     Lane(Session&, TimeView&, int part);
     void refresh();                                             // draws the waveform and the notes again
     void showPosition() { placeLine(line); }
-    void setHeard(bool);
+    void setHeard(bool, const juce::String& why = {});          // why: what plays instead of it
     void paint(juce::Graphics&) override; void resized() override;
 private:
-    const int id; bool heard = true; juce::Image picture; juce::String message; Line line;
-    struct Drawn { wb::Notes notes; wb::Takes takes; wb::Timing timing; std::vector<wb::Section> sections; juce::uint32 colour = 0, ink = 0; bool drums = false, plays = false; double from = 0, length = 0; int width = 0, height = 0; bool operator==(const Drawn&) const = default; } drawn;       // what the picture shows, so it is only drawn again when that changes
+    const int id; bool heard = true; juce::Image picture; juce::String message, instead; Line line;
+    struct Drawn { wb::Notes notes; std::vector<wb::KitSound> sounds; wb::Takes takes; wb::Timing timing; std::vector<wb::Section> sections; juce::uint32 colour = 0, ink = 0; bool lanes = false, plays = false; double from = 0, length = 0; int width = 0, height = 0; bool operator==(const Drawn&) const = default; } drawn;       // what the picture shows, so it is only drawn again when that changes
 };

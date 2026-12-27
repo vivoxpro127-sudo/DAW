@@ -28,11 +28,12 @@ struct ToneKnobs { double attack = 0, release = 0, thick = 0, bright = 0, octave
 struct Canvas;
 void playOwnTone(const Canvas&, const std::vector<Note>&, double stepSeconds, const OwnTone&, const ToneKnobs&, double tuning, Rate, BuildControl* = nullptr);
 
-// ---- a drum kit: one recorded hit or a few for each kind of drum ----
+// ---- recorded sounds, played whole and at their own pitch: one hit or a few for each kind of drum, or one for every key ----
 struct OwnKit {
     struct Shot { Samples left, right; };
-    static constexpr double lead = .003;                        // each recording starts this many seconds before its hit
+    static constexpr double lead = .003, keyedLead = .03;       // each recording starts this many seconds before its hit
     std::map<Drum, std::vector<Shot>> shots;                    // at the loudness of a hit of strength 110
+    std::map<int, std::vector<Shot>> keyed;                     // by key. Several sounds can share a key: a note's take says which. If there are any, the drums above are not used
 };
 void playOwnKit(const Canvas&, const std::vector<Note>&, double stepSeconds, const OwnKit&, const DrumKit& forOthers, Rate, BuildControl* = nullptr);
 

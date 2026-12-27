@@ -40,7 +40,8 @@ public:
     void tryAgain(const AudioRecipe&);
 
     static Audio make(const AudioRecipe&, BuildControl* = nullptr, std::string* note = nullptr);     // on this thread; throws
-    static OwnKit readKit(const fs::path& folder, double rate); static void writeKit(const fs::path& folder, const OwnKit&, double rate);      // one WAV file for each hit
+    static std::string soundFile(const KitSound&);                  // the name of its file
+    static OwnKit readKit(const fs::path& folder, double rate); static void writeKit(const fs::path& folder, const OwnKit&, double rate, const std::vector<KitSound>& = {});      // one WAV file for each hit
 
 private:
     struct Job { AudioRecipe recipe; BuildControl control; Audio audio; std::string trouble, note; bool wanted = true, running = false, done = false; uint64_t used = 0; int waiting = 0; };

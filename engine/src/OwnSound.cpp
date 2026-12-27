@@ -53,7 +53,34 @@ void playOwnTone(const Canvas& out, const std::vector<Note>& notes, double step,
 
 // ---------------------------------------------------------------- the kit
 
+// The same sound this many semitones higher or lower, just as long and at the same rate: every tone in it is moved to its new place
+static OwnKit::Shot moved(const OwnKit::Shot& s, double semitones, Rate rate) {
+    const double up = std::pow(2, semitones / 12) - 1; int N = 2048; while (N < rate.perSecond * .035) N *= 2; const int hop = N / 4, length = (int) s.left.size(); const Fourier<float> fourier(N); OwnKit::Shot o { Samples((size_t) length, 0.f), Samples((size_t) length, 0.f) };
+    std::vector<float> w((size_t) N), turn((size_t) N / 2 + 2, 0.f), size((size_t) N / 2 + 1); for (int i = 0; i < N; i++) w[(size_t) i] = (float) std::sqrt(.5 - .5 * fdlibm::cos(kTau * i / N)); std::vector<int> lead, before;
+    for (int a = -N + hop, first = 1; a < length; a += hop, first = 0) {
+        std::vector<float> re((size_t) N, 0.f), im = re, re2 = re, im2 = re; for (int i = 0; i < N; i++) if (a + i >= 0 && a + i < length) { re[(size_t) i] = s.left[(size_t) (a + i)] * w[(size_t) i]; im[(size_t) i] = s.right[(size_t) (a + i)] * w[(size_t) i]; } fourier.forward(re.data(), im.data());
+        const auto mirror = [&](int k) { return (size_t) ((N - k) % N); }; for (int k = 0; k <= N / 2; k++) size[(size_t) k] = re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k] + re[mirror(k)] * re[mirror(k)] + im[mirror(k)] * im[mirror(k)];
+        std::vector<int> peaks; for (int k = 2; k < N / 2 - 1; k++) { const float x = size[(size_t) k]; if (x > size[(size_t) k - 1] && x >= size[(size_t) k + 1] && x > size[(size_t) k - 2] && x >= size[(size_t) k + 2] && x > 1e-12f) peaks.push_back(k); }
+        std::vector<float> now(turn.size(), 0.f); for (size_t j = 0; j < peaks.size(); j++) {
+            const int k = peaks[j], from = j ? (peaks[j - 1] + k) / 2 + 1 : 1, to = j + 1 < peaks.size() ? (k + peaks[j + 1]) / 2 : N / 2 - 1; const double x = std::log(size[(size_t) k - 1] + 1e-20), y = std::log(size[(size_t) k] + 1e-20), z = std::log(size[(size_t) k + 1] + 1e-20), exact = k + clampTo(.5 * (x - z) / (x - 2 * y + z - 1e-12), -.5, .5), by = exact * up; const int whole = (int) std::lround(by);
+            const double angle = first ? 0 : std::fmod(turn[(size_t) k] + kTau * by * hop / N, kTau); for (int i = from; i <= to; i++) now[(size_t) i] = (float) angle; const auto c = (float) fdlibm::cos(angle), d = (float) fdlibm::sin(angle);
+            for (int i = from; i <= to; i++) { const int t = i + whole; if (t < 1 || t >= N / 2) continue; const auto p = (size_t) i, q = mirror(i), u = (size_t) t, v = mirror(t); re2[u] += re[p] * c - im[p] * d; im2[u] += re[p] * d + im[p] * c; re2[v] += re[q] * c + im[q] * d; im2[v] += im[q] * c - re[q] * d; }
+        }
+        turn = std::move(now); fourier.backward(re2.data(), im2.data()); for (int i = 0; i < N; i++) if (a + i >= 0 && a + i < length) { o.left[(size_t) (a + i)] += re2[(size_t) i] * w[(size_t) i] / (float) (2 * N); o.right[(size_t) (a + i)] += im2[(size_t) i] * w[(size_t) i] / (float) (2 * N); }
+    }
+    return o;
+}
+
+static void playKeys(const Canvas& out, const std::vector<Note>& notes, double step, const OwnKit& kit, Rate rate, BuildControl* control) {
+    std::map<std::pair<int, int>, OwnKit::Shot> made; for (auto& n : notes) {
+        if (control && control->cancelled) throw BuildCancelled(); const int key = (int) std::lround(n.pitch); auto f = kit.keyed.find(key); const OwnKit::Shot* s = nullptr; const auto pick = [&](const std::vector<OwnKit::Shot>& v) { return &v[(size_t) std::clamp(n.take, 0, (int) v.size() - 1)]; };
+        if (f != kit.keyed.end()) s = pick(f->second); else { auto& m = made[{ key, n.take }]; if (m.left.empty()) { auto near = kit.keyed.begin(); for (auto i = kit.keyed.begin(); i != kit.keyed.end(); ++i) if (std::abs(i->first - key) < std::abs(near->first - key)) near = i; m = moved(*pick(near->second), key - near->first, rate); } s = &m; }       // a key without a sound of its own borrows its neighbour's, moved to the right pitch
+        const int at = (int) roundHalfUp((n.start * step - OwnKit::keyedLead) * rate.perSecond), length = (int) s->left.size(); const auto g = (float) std::pow(n.strength / 110, 1.5); for (int i = std::max(0, -at); i < length && at + i < out.length; i++) { out.left[at + i] += s->left[(size_t) i] * g; out.right[at + i] += s->right[(size_t) i] * g; }
+    }
+}
+
 void playOwnKit(const Canvas& out, const std::vector<Note>& notes, double step, const OwnKit& kit, const DrumKit& others, Rate rate, BuildControl* control) {
+    if (!kit.keyed.empty()) return playKeys(out, notes, step, kit, rate, control);
     std::vector<Note> rest; std::map<Drum, size_t> turn; struct { bool on = false; int at = 0; const OwnKit::Shot* shot = nullptr; double gain = 0; } last;
     for (auto& n : notes) {
         if (control && control->cancelled) throw BuildCancelled(); const Drum d = drumFor(n.pitch); const auto f = kit.shots.find(d); if (f == kit.shots.end() || f->second.empty()) { rest.push_back(n); continue; }

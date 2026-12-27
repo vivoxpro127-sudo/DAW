@@ -16,7 +16,7 @@ Json writeOldSong(const Song&, const std::string& id);
 
 // ---- project.json ----
 // 1: stage 2. 2: stems at their own level, changing speed, any number of beats in a bar, key, left to right, colours, several versions.
-constexpr int kProjectVersion = 3;
+constexpr int kProjectVersion = 4;
 Song readProject(const Json&);                          // throws FileError
 Json writeProject(const Song&);
 

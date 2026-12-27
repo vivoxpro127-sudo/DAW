@@ -28,16 +28,17 @@ void Box::buttonsRight(Stack& s, std::vector<Press*> all) { auto r = s.row(44); 
 
 // ---------------------------------------------------------------- open a song
 
-OpenBox::OpenBox(Session& s) : Box("Open a song"), session(s),
+OpenBox::OpenBox(Session& s) : Box("Bring in files"), session(s),
     about("Drop files anywhere on the window, or choose them here: the folder or ZIP with the stems of a song, loose WAV or FLAC files, note files (MIDI), a song file, or a packed project. Your files are copied and never changed.", lettering(14), true), nameLabel("Song name", lettering(15, Weight::strong)), status({}, lettering(15, Weight::strong)), foundLabel("What each file is. Change it if the program guessed wrong.", lettering(14), true) {
     for (juce::Component* c : std::initializer_list<juce::Component*> { &about, &files, &folder, &status, &cancel }) panel.addAndMakeVisible(c); for (juce::Component* c : std::initializer_list<juce::Component*> { &nameLabel, &name, &foundLabel, &add, &open }) panel.addChildComponent(c);
     prepareText(name, "Song name"); name.setIndents(12, 12); name.onReturnKey = [this] { go(addFirst); }; name.onEscapeKey = [this] { close(); }; files.onClick = [this] { choose(false); }; folder.onClick = [this] { choose(true); };
     open.setToggleState(true, juce::dontSendNotification); open.onClick = [this] { go(false); }; add.onClick = [this] { go(true); }; cancel.onClick = [this] { if (busy) { session.stopWork(); cancel.setEnabled(false); tell(text("Stopping\xe2\x80\xa6"), false); } else close(); };
 }
 void OpenBox::tell(const juce::String& t, bool trouble) { status.error = trouble; status.set(t); status.repaint(); again(); }
+std::unique_ptr<juce::FileChooser> OpenBox::chooserFor(Session& s, bool wholeFolder) { return std::make_unique<juce::FileChooser>(wholeFolder ? "Choose the folder of a song" : "Choose the files of a song", juce::File(s.setting("openFolder").toString()), wholeFolder ? "" : "*.zip;*.wav;*.flac;*.mid;*.midi;*.json"); }
+int OpenBox::chooserKind(bool wholeFolder) { return juce::FileBrowserComponent::openMode | (wholeFolder ? juce::FileBrowserComponent::canSelectDirectories : juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems); }
 void OpenBox::choose(bool wholeFolder) {
-    chooser = std::make_unique<juce::FileChooser>(wholeFolder ? "Choose the folder of a song" : "Choose the files of a song", juce::File(session.setting("openFolder").toString()), wholeFolder ? "" : "*.zip;*.wav;*.flac;*.mid;*.midi;*.json");
-    chooser->launchAsync(juce::FileBrowserComponent::openMode | (wholeFolder ? juce::FileBrowserComponent::canSelectDirectories : juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems), [this](const juce::FileChooser& c) { juce::StringArray all; for (auto& f : c.getResults()) all.add(f.getFullPathName()); if (!all.isEmpty()) look(all); });
+    chooser = chooserFor(session, wholeFolder); chooser->launchAsync(chooserKind(wholeFolder), [this](const juce::FileChooser& c) { juce::StringArray all; for (auto& f : c.getResults()) all.add(f.getFullPathName()); if (!all.isEmpty()) look(all); });
 }
 void OpenBox::look(const juce::StringArray& more) {
     if (busy || more.isEmpty()) return; if (session.isBusy()) { tell(text("Waiting for another job to finish\xe2\x80\xa6"), false); juce::Timer::callAfterDelay(250, [safe = juce::Component::SafePointer<OpenBox>(this), more] { if (safe) safe->look(more); }); return; }

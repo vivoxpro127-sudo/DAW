@@ -6,7 +6,7 @@ namespace wb {
 
 enum class Drum { kick, snare, clap, rim, hat, openHat, crash, ride, shaker, tom };
 
-struct Note { double start, length, pitch, strength; std::string word {}; uint32_t tag = 0; };   // start and length in quarter-beats
+struct Note { double start, length, pitch, strength; std::string word {}; uint32_t tag = 0; int take = 0; };   // start and length in quarter-beats. take: which of several sounds on the same key
 
 Drum drumFor(double noteNumber);
 struct Hit { Samples left, right; };

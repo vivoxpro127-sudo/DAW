@@ -43,6 +43,8 @@ struct Source {
     double match() const;                   // dB to add before the volume
     bool operator==(const Source&) const = default;
 };
+// One of the sounds a part brought along from its stem, and the key that plays it. name: for the screen. as: the key a common kit or instrument has for it. also: the other notes, if it is a chord
+struct KitSound { int key = 60, take = 0, as = 60; std::string name; std::vector<int> also {}; bool operator==(const KitSound&) const = default; };
 struct Pick { int bar = 0, source = 0; bool operator==(const Pick&) const = default; };         // from this bar on, play this version
 
 using Notes = std::shared_ptr<const std::vector<Note>>;
@@ -56,13 +58,17 @@ struct Part {
     Notes notes;                            // a recording can have notes too, if a note file came with it
     Playing playing; Effects effects;
     std::shared_ptr<const OwnTone> own;     // its own instrument, if it has one
-    std::string ownKit;                     // or the folder in the project that holds its own drums
+    std::string ownKit;                     // or the folder in the project that holds its own recorded sounds
+    std::vector<KitSound> kitSounds;        // what is in there. Empty for the simpler kits with one sound for each kind of drum
+    int from = 0;                           // made out of this part's stem, together with others. Silent while the stem itself plays
+    bool band = false;                      // the whole song without the singing, in one recording. While it plays, everything else but the voices is silent
     std::vector<Source> sources { Source {} }; int chosen = 0; std::vector<Pick> picks;       // picks: another version in some sections
 
     const Source& source() const { return sources[(size_t) chosen]; }
     Source& source() { return sources[(size_t) chosen]; }
     bool isRecording() const { return source().kind == Source::Kind::recording; }
     bool isDrums() const { return role == Role::drums || role == Role::percussion; }
+    bool lanes() const { return isDrums() || (role == Role::effects && !kitSounds.empty()); }       // its notes are sounds, not tones
     bool isVoice() const { return role == Role::voice || role == Role::backing; }
     bool playsSounds() const { return notes && !isRecording(); }
     int stem() const;                       // which of the sources is the stem it was made from, or -1
@@ -121,6 +127,9 @@ struct Song {
     std::vector<Note> evenNotes(const std::vector<Note>&) const;        // the same notes for a song at one steady speed, sounding at the same moments
     Part* find(int id); const Part* find(int id) const;
     int newId() const;
+    const Part* insteadOf(const Part&) const;               // the recording that plays now and holds this part's music already, so this part is silent. Nothing if there is none
+    void removePart(int id);
+    void moveStem(int part, int64_t samples);               // later in time, or earlier, together with everything that was made out of it
     bool holdsStyle(const Style&) const;
 };
 
@@ -128,6 +137,12 @@ std::vector<Note> evenNotes(const std::vector<Note>&, const Timing&);
 std::vector<Note> sameMoments(const std::vector<Note>&, const Timing& from, const Timing& to);      // the same notes, counted along other bars
 // Notes sorted by start, each with its own hidden number so that chosen notes stay chosen after undo.
 Notes makeNotes(std::vector<Note>);
+// One row in the picture of a part whose notes are sounds, not tones: what is played there, and the key and take that play it
+struct SoundRow { std::string name; double pitch = 0; int take = 0; bool operator==(const SoundRow&) const = default; };
+std::vector<SoundRow> soundRows(const Part&, bool toWriteOn);           // high sounds first, bass drums last. toWriteOn: with the usual drums that are not played yet
+int soundRow(const std::vector<SoundRow>&, const Note&);                // -1 if there is no row for it
+// The notes as they would be written for another instrument: chords with all their notes. usual: with the keys a common drum kit has
+std::vector<Note> writtenOut(const std::vector<Note>&, const std::vector<KitSound>&, bool usual);
 bool sameNotes(const Notes&, const Notes&);       // whatever their hidden numbers are
 
 std::string cleanName(const std::string&);                  // safe as a file name on Windows

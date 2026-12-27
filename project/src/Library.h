@@ -23,6 +23,7 @@ public:
     struct Entry { std::string title; fs::path folder; std::string builtIn; };              // no folder yet: a supplied song never opened
     std::vector<Entry> songs() const;                                                       // supplied songs first, then by name
 
+    std::string title(const fs::path& folder) const;                                        // of the song kept there, empty if there is none
     Opened open(const fs::path& folder) const;
     Opened openBuiltIn(const std::string& name) const;                                      // the kept copy, or a new one
     Opened startAgain(const std::string& name, const fs::path& folder) const;

@@ -4,10 +4,16 @@
 
 namespace wb {
 
+// Another instrument knows the sounds by their usual keys. The same notes give the same list again, so that nothing is built twice
+static Notes usualKeys(const Notes& notes, const std::vector<KitSound>& sounds) {
+    if (std::all_of(sounds.begin(), sounds.end(), [](auto& k) { return k.as == k.key && k.also.empty(); })) return notes; struct Kept { std::weak_ptr<const std::vector<Note>> from; std::vector<KitSound> sounds; Notes to; }; static std::mutex lock; static std::deque<Kept> kept; const std::lock_guard g(lock);
+    for (auto& k : kept) if (k.from.lock() == notes && k.sounds == sounds) return k.to; kept.push_back({ notes, sounds, makeNotes(writtenOut(*notes, sounds, true)) }); if (kept.size() > 24) kept.pop_front(); return kept.back().to;
+}
+
 AudioRecipe recipeOf(const Song& s, const Part& p, int source, const fs::path& folder) {
     AudioRecipe r; r.rate = s.soundRate().perSecond; const Source& q = p.sources[(size_t) source];
     if (q.kind == Source::Kind::recording) { r.file = Library::recording(folder, q); r.fingerprint = q.fingerprint; return r; }
-    static const Notes none = makeNotes({}); r.sound = q.sound; r.notes = p.notes ? p.notes : none; r.timing = s.timing; r.seconds = s.seconds; r.placement = s.placement; r.playing = p.playing;
+    static const Notes none = makeNotes({}); r.sound = q.sound; r.notes = p.notes ? p.notes : none; if (!p.kitSounds.empty() && q.sound != kOwnKit) r.notes = usualKeys(r.notes, p.kitSounds); r.timing = s.timing; r.seconds = s.seconds; r.placement = s.placement; r.playing = p.playing;
     if (q.sound == kOwnTone) r.own = p.own; if (q.sound == kOwnKit && !p.ownKit.empty()) r.kit = folder / "Instruments" / pathFrom(p.ownKit);
     if (const int k = p.stem(); k >= 0 && p.playing.follow > 0) { const auto& x = p.sources[(size_t) k]; r.stem = Library::recording(folder, x); r.stemPrint = x.fingerprint; r.stemShift = x.shift; } return r;
 }
@@ -22,15 +28,19 @@ static std::shared_ptr<const Course> courseFor(const AudioRecipe& r, BuildContro
 }
 
 static const std::vector<std::pair<Drum, std::string>>& drumFiles() { static const std::vector<std::pair<Drum, std::string>> all { { Drum::kick, "Kick" }, { Drum::snare, "Snare" }, { Drum::clap, "Clap" }, { Drum::rim, "Rim" }, { Drum::hat, "Hi-hat" }, { Drum::openHat, "Open hi-hat" }, { Drum::crash, "Crash" }, { Drum::ride, "Ride" }, { Drum::shaker, "Shaker" }, { Drum::tom, "Tom" } }; return all; }
-void Studio::writeKit(const fs::path& folder, const OwnKit& kit, double rate) {
-    fs::create_directories(folder); for (auto& [d, name] : drumFiles()) if (const auto f = kit.shots.find(d); f != kit.shots.end()) for (size_t i = 0; i < f->second.size(); i++) { const auto& x = f->second[i]; WavWriter w(folder / pathFrom(name + (i ? " " + std::to_string(i + 1) : "") + ".wav"), rate, Depth::bits32, (int64_t) x.left.size()); w.write(x.left.data(), x.right.data(), (int) x.left.size()); w.close(); }
+std::string Studio::soundFile(const KitSound& k) { char n[24]; std::snprintf(n, sizeof n, k.take ? "%03d-%d " : "%03d ", k.key, k.take + 1); std::string name = cleanName(k.name); return n + (name == "Song" ? "Sound" : name) + ".wav"; }
+void Studio::writeKit(const fs::path& folder, const OwnKit& kit, double rate, const std::vector<KitSound>& names) {
+    fs::create_directories(folder); for (auto& k : names) if (const auto f = kit.keyed.find(k.key); f != kit.keyed.end() && k.take < (int) f->second.size()) { const auto& x = f->second[(size_t) k.take]; WavWriter w(folder / pathFrom(soundFile(k)), rate, Depth::bits32, (int64_t) x.left.size()); w.write(x.left.data(), x.right.data(), (int) x.left.size()); w.close(); }
+    for (auto& [d, name] : drumFiles()) if (const auto f = kit.shots.find(d); f != kit.shots.end()) for (size_t i = 0; i < f->second.size(); i++) { const auto& x = f->second[i]; WavWriter w(folder / pathFrom(name + (i ? " " + std::to_string(i + 1) : "") + ".wav"), rate, Depth::bits32, (int64_t) x.left.size()); w.write(x.left.data(), x.right.data(), (int) x.left.size()); w.close(); }
 }
 OwnKit Studio::readKit(const fs::path& folder, double rate) {
-    OwnKit kit; std::error_code e; for (auto& [d, name] : drumFiles()) for (int i = 1; i <= 8; i++) {
+    OwnKit kit; std::error_code e; std::map<std::pair<int, int>, fs::path> keyed; for (auto i = fs::directory_iterator(folder, e); !e && i != fs::directory_iterator(); i.increment(e)) { int key = 0, take = 1; const std::string n = textFrom(i->path().filename()); if (n.size() < 8 || lower(n.substr(n.size() - 4)) != ".wav" || std::sscanf(n.c_str(), "%3d-%d ", &key, &take) < 1 || n.find_first_not_of("0123456789") != 3 || key > 127 || take < 1) continue; keyed[{ key, take }] = i->path(); }
+    for (auto& [k, f] : keyed) { const auto a = readWav(f); if (a.info.rate != rate) throw FileError("The sound \xe2\x80\x9c" + textFrom(f.filename()) + "\xe2\x80\x9d has " + thousands(a.info.rate) + " samples a second, but the project runs at " + thousands(rate) + "."); if (!a.channels.empty()) { auto& v = kit.keyed[k.first]; v.resize(std::max(v.size(), (size_t) k.second)); v[(size_t) k.second - 1] = { a.channels.front(), a.channels.back() }; } } if (!kit.keyed.empty()) return kit;
+    for (auto& [d, name] : drumFiles()) for (int i = 1; i <= 8; i++) {
         const fs::path f = folder / pathFrom(name + (i > 1 ? " " + std::to_string(i) : "") + ".wav"); if (!fs::exists(f, e)) break; const auto a = readWav(f); if (a.info.rate != rate) throw FileError("The drum \xe2\x80\x9c" + textFrom(f.filename()) + "\xe2\x80\x9d has " + thousands(a.info.rate) + " samples a second, but the project runs at " + thousands(rate) + ".");
         if (!a.channels.empty()) kit.shots[d].push_back({ a.channels.front(), a.channels.back() });
     }
-    if (kit.shots.empty()) throw FileError("The drum sounds made from the stem are missing from the project folder."); return kit;
+    if (kit.shots.empty()) throw FileError("The sounds made from the stem are missing from the project folder."); return kit;
 }
 
 Audio Studio::make(const AudioRecipe& r, BuildControl* control, std::string* note) {

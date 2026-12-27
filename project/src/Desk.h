@@ -64,7 +64,7 @@ private:
     void refresh(bool jump = false, bool mixChanged = true);         // mixChanged: the saved song would sound different
     void placeRepeat();
     void askGauge();
-    bool needed(const Part& p) const { return !p.muted || listen.solo == p.id || (listen.missing && countsAsStem(p)); }
+    bool needed(const Part& p) const { return !p.muted || listen.solo == p.id || (listen.missing && countsAsStem(p)) || (listen.stems && heard(song, p, listen)); }
     void placeClick();
     int64_t samples(double s) const { return (int64_t) roundHalfUp(s * rate()); }
 

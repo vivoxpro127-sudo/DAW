@@ -43,7 +43,7 @@ void Session::changed(bool partsToo) {
 // Do the rows on the screen still fit? Anything that changes what a row is made of builds it anew.
 static bool sameParts(const Song& a, const Song& b) {
     if (a.parts.size() != b.parts.size() || a.hasOriginal != b.hasOriginal || a.hasStems() != b.hasStems()) return false;
-    for (size_t i = 0; i < a.parts.size(); i++) { const auto &p = a.parts[i], &q = b.parts[i]; if (p.id != q.id || p.role != q.role || p.isRecording() != q.isRecording() || isOwn(p.source().sound) != isOwn(q.source().sound) || !p.ownSound() != !q.ownSound() || p.sources.size() != q.sources.size() || !p.notes != !q.notes) return false; }
+    for (size_t i = 0; i < a.parts.size(); i++) { const auto &p = a.parts[i], &q = b.parts[i]; if (p.id != q.id || p.role != q.role || p.isRecording() != q.isRecording() || isOwn(p.source().sound) != isOwn(q.source().sound) || !p.ownSound() != !q.ownSound() || p.sources.size() != q.sources.size() || !p.notes != !q.notes || p.from != q.from || p.band != q.band || p.lanes() != q.lanes() || p.kitSounds != q.kitSounds) return false; }
     return true;
 }
 
@@ -95,27 +95,13 @@ void Session::use(Opened o) {
     listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); juce::StringArray m; for (auto& t : o.messages) m.add(text(t)); arrival = m.joinIntoString("\n"); say(arrival);
 }
 
-void Session::start() {
-    const fs::path last = pathFrom(plain(setting("lastSong").toString())); std::error_code e;
-    if (!last.empty() && fs::exists(last / "project.json", e)) { try { use(library.open(last)); return; } catch (const std::exception& x) { say(text(x.what())); } }
-    const auto all = songs(); if (!all.empty()) open(all.front());
-}
-
-void Session::open(const Library::Entry& entry) {
-    saver.flush();
-    if (!entry.folder.empty()) { try { use(library.open(entry.folder)); } catch (const std::exception& x) { say(text(x.what())); listeners.call(&Listener::songOpened); } return; }
-    if (working) return;
-    say(text("Loading\xe2\x80\xa6")); inBackground([this, entry] { try { auto o = library.openBuiltIn(entry.builtIn); onScreen([this, o] { use(o); }); } catch (const std::exception& x) { const auto t = text(x.what()); onScreen([this, t] { say(t); listeners.call(&Listener::songOpened); }); } });
-}
-
-void Session::startAgainOrRemove() {
-    if (!hasSong() || working) return;
-    player->pause(); stopHearing(); saver.flush();
-    try {
-        if (isBuiltIn()) { use(library.startAgain(song().builtIn, folder)); return; }
-        const fs::path old = folder; player->open(Song {}, {}); studio.want({}); folder.clear(); library.remove(old); keepSetting("lastSong", {});
-    } catch (const std::exception& x) { say(text(x.what())); }
-    const auto all = songs(); if (!all.empty()) open(all.front()); else { history.start(Song {}); listeners.call(&Listener::songOpened); }
+juce::String Session::songBefore() const { return text(library.title(pathFrom(plain(setting("lastSong").toString())))); }
+void Session::goOn() { const fs::path at = pathFrom(plain(setting("lastSong").toString())); if (working || at.empty()) return; try { use(library.open(at)); } catch (const std::exception& x) { say(text(x.what())); listeners.call(&Listener::songOpened); } }
+void Session::noSong() { found.reset(); hearFailed = false; tooLoud = 0; settling = false; arrival.clear(); folder.clear(); history.start(Song {}); seen = 0; player->open(Song {}, {}); studio.want({}); say({}); listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); }
+void Session::close() { if (!hasSong() || working) return; player->pause(); stopHearing(); saver.flush(); noSong(); }
+void Session::remove() {
+    if (!hasSong() || working) return; const fs::path old = folder; close(); keepSetting("lastSong", {}); juce::String trouble; try { library.remove(old); } catch (const std::exception& x) { trouble = text(x.what()); }
+    listeners.call(&Listener::songOpened); say(trouble);
 }
 
 // The answer is held by a pointer, because it can list hundreds of files.
@@ -189,7 +175,7 @@ void Session::hear(int find) {
         std::optional<Findings> f; juce::String trouble;
         try {
             EarTask t; t.rate = now.soundRate().perSecond; t.seconds = now.seconds; t.find = find; t.timing = now.timing; const bool any = now.hasStems(); std::vector<Note> drums;
-            for (auto& p : now.parts) { if (p.isDrums() && p.notes) drums.insert(drums.end(), p.notes->begin(), p.notes->end()); if (any ? !p.isRecording() && !countsAsStem(p) : !p.isRecording()) continue; const Part q = asStem(p); const auto r = recipeOf(now, q, at); const auto s = studio.waitFor(r, control.get()); if (!s.audio) continue; EarStem e; e.part = p.id; e.role = p.role; e.counts = countsAsStem(p) || !any; e.name = p.name; e.audio = s.audio; e.shift = q.source().shift; try { const auto i = readRecordingInfo(r.file); if (i.stamp >= 0) e.fileStart = (double) i.stamp / i.rate; } catch (const std::exception&) {} t.stems.push_back(std::move(e)); }
+            for (auto& p : now.parts) { if (p.isDrums() && p.notes) drums.insert(drums.end(), p.notes->begin(), p.notes->end()); if (any && p.from) continue; if (any ? !p.isRecording() && !countsAsStem(p) : !p.isRecording()) continue; const Part q = asStem(p); const auto r = recipeOf(now, q, at); const auto s = studio.waitFor(r, control.get()); if (!s.audio) continue; EarStem e; e.part = p.id; e.role = p.role; e.counts = countsAsStem(p) || !any; e.name = p.name; e.audio = s.audio; e.shift = q.source().shift; try { const auto i = readRecordingInfo(r.file); if (i.stamp >= 0) e.fileStart = (double) i.stamp / i.rate; } catch (const std::exception&) {} t.stems.push_back(std::move(e)); }
             if (now.hasOriginal && now.originalIsWhole && (find & Song::findPlaces)) if (const auto s = studio.waitFor(recipeOfOriginal(now, at), control.get()); s.audio) t.original = s.audio;
             if (!drums.empty()) t.drums = makeNotes(drums); if (t.stems.empty()) throw FileError("There is no recording to listen to."); f = listen(t, control.get());
         } catch (const BuildCancelled&) { return; } catch (const std::exception& x) { trouble = text(x.what()); }

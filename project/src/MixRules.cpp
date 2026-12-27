@@ -5,6 +5,8 @@ namespace wb {
 bool heard(const Song& s, const Part& p, const Listening& l) {
     if (l.missing && s.hasOriginal) return countsAsStem(p);
     if (l.solo && s.find(l.solo)) return p.id == l.solo;
+    if (l.stems) { if (p.from || p.band) return false; if (p.stem() >= 0) return !p.muted || std::any_of(s.parts.begin(), s.parts.end(), [&](auto& q) { return q.from == p.id && !q.muted; }); }
+    else if (s.insteadOf(p)) return false;
     return !p.muted && !(l.compare && s.hasOriginal && (s.originalIsWhole || !p.isVoice()));
 }
 bool originalHeard(const Song& s, const Listening& l) { return s.hasOriginal && (l.missing || (l.compare && !(l.solo && s.find(l.solo)))); }
@@ -50,12 +52,12 @@ Takes takesFor(const Song& s, const Part& p, const std::function<std::shared_ptr
 }
 
 std::vector<Note> pumpNotes(const Song& s) {
-    std::vector<Note> all; for (auto& p : s.parts) if (p.isDrums() && p.notes && !p.muted) all.insert(all.end(), p.notes->begin(), p.notes->end());
+    std::vector<Note> all; for (auto& p : s.parts) if (p.isDrums() && p.notes && !p.muted && !s.insteadOf(p)) all.insert(all.end(), p.notes->begin(), p.notes->end());
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.start < b.start; }); return s.evenNotes(all);
 }
 
 double estimateBandLoudness(const Song& s) {
-    double power = 0; for (auto& p : s.parts) if (!p.muted && !p.isVoice() && (!p.notes || !p.notes->empty())) power += decibels(2 * (plainStrip(p, true).volume + (p.isRecording() && p.source().ownLevel ? p.source().loudness - kPartLoudness : 0)));
+    double power = 0; for (auto& p : s.parts) if (!p.muted && !s.insteadOf(p) && !p.isVoice() && (!p.notes || !p.notes->empty())) power += decibels(2 * (plainStrip(p, true).volume + (p.isRecording() && p.source().ownLevel ? p.source().loudness - kPartLoudness : 0)));
     return power > 0 ? kPartLoudness + 10 * std::log10(power) : kPartLoudness;
 }
 

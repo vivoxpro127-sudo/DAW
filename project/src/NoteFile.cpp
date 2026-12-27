@@ -134,12 +134,12 @@ std::vector<uint8_t> writeNoteFile(const Song& song) {
     chunk(std::move(first));
     int next = 0;
     for (auto& p : song.parts) {
-        if (!p.notes) continue;
+        if (!p.notes) continue; const std::vector<Note> written = p.kitSounds.empty() ? std::vector<Note>() : writtenOut(*p.notes, p.kitSounds, false);        // chords in full; every drum on a key of its own
         int channel = 9; if (!p.isDrums()) { if (next % 16 == 9) next++; channel = next++ % 16; }        // never the drum channel
         std::vector<Event> events { { 0, 0, text(3, p.name) } };
         const auto instrument = [&] { switch (p.role) { case Role::woodwind: return 73; case Role::backing: return 53; case Role::bass: return 38; case Role::guitar: return 27; case Role::strings: return 50; case Role::keys: return 4; case Role::voice: return 53; case Role::brass: return 62; default: return 90; } };
         if (channel != 9) events.push_back({ 0, 0, { (uint8_t) (192 | channel), (uint8_t) instrument() } });
-        for (auto& n : *p.notes) {
+        for (auto& n : p.kitSounds.empty() ? *p.notes : written) {
             const int64_t a = tick(n.start), b = std::max(a + perStep / 12, tick(n.start + n.length));
             const auto pitch = (uint8_t) clampTo(roundHalfUp(n.pitch), 0, 127);
             if (!n.word.empty()) events.push_back({ a, 2, text(5, n.word) });

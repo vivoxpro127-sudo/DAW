@@ -2,14 +2,14 @@
 
 ## Run the supplied program
 
-1. Right-click the supplied ZIP (`Song Workbench 0.4.0.zip`) and choose **Extract All**. Do not start it from inside the ZIP.
+1. Right-click the supplied ZIP (`Song Workbench 0.5.0.zip`) and choose **Extract All**. Do not start it from inside the ZIP.
 2. Open the folder and double-click **Song Workbench**.
 3. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**. It appears because the program has no paid signature.
 4. Press **Sound output** and choose your sound card. If your card has its own low-delay (ASIO) driver, choose that.
-5. Press **Play**. Other programs are silent while this one has the card.
-6. Drop the folder with the stems of a song onto the window, for example `AudioJobs\out\<your song>\stems`. The rest happens by itself. A ZIP works too, and so do FLAC files.
+5. Drop the folder with the stems of a song onto the window, for example `AudioJobs\out\<your song>\stems`. You can drop the original song too, now or later. A ZIP works, and so do FLAC files.
+6. Press **Play**. You hear the stems at first, and the notes as soon as they are ready. Other programs are silent while this one has the card.
 
-You can delete the folder of an older version. Your songs open in the new one.
+**New song** puts the song away, so that you can drop the next one. You can delete the folder of an older version.
 
 | Where | What |
 |---|---|
@@ -50,4 +50,4 @@ This has not been tried yet, because no Windows computer was available. If a ste
    .\build\screen_tests_artefacts\Release\screen_tests.exe
    ```
 
-6. The program is `build\SongWorkbench_artefacts\Release\Song Workbench.exe`. Copy the `builtin` folder from the supplied program next to it to get Highlighter.
+6. The program is `build\SongWorkbench_artefacts\Release\Song Workbench.exe`.

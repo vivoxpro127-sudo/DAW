@@ -54,7 +54,7 @@ void Ruler::paint(juce::Graphics& g) {
 // ---------------------------------------------------------------- the picture of a part
 
 Lane::Lane(Session& s, TimeView& v, int part) : TimeArea(s, v), id(part) { setTooltip("Click to jump here"); setTitle(text(s.song().find(part)->name) + ", picture of the part"); setMouseCursor(juce::MouseCursor::PointingHandCursor); addAndMakeVisible(line); }
-void Lane::setHeard(bool h) { if (h != heard) { heard = h; repaint(); } }
+void Lane::setHeard(bool h, const juce::String& why) { if (h != heard || why != instead) { heard = h; instead = why; repaint(); } }
 void Lane::resized() { refresh(); showPosition(); }
 
 namespace {
@@ -71,9 +71,9 @@ struct Reader {
 
 void Lane::refresh() {
     if (!session.hasSong()) return; const Song& song = session.song(); const Part* p = song.find(id); if (!p || getWidth() < 2 || getHeight() < 2) return;
-    const auto& state = session.desk().state(id); if (const auto m = text(state.message); m != message) { message = m; repaint(); }
+    const auto& state = session.desk().state(id); if (const auto m = instead.isNotEmpty() ? instead : text(state.message); m != message) { message = m; repaint(); }
     const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds()); const float d = juce::jlimit(1.f, 3.f, screen ? (float) screen->scale : 1.f);
-    const Drawn now { p->notes, p->playsSounds() ? Takes() : state.takes, song.timing, song.sections, partColour(*p).getARGB(), Colours::now().ink.getARGB(), p->isDrums(), p->playsSounds(), view.from(), view.length(), juce::roundToInt((float) getWidth() * d), juce::roundToInt((float) getHeight() * d) }; if (now == drawn) return; drawn = now;
+    const Drawn now { p->notes, p->kitSounds, p->playsSounds() ? Takes() : state.takes, song.timing, song.sections, partColour(*p).getARGB(), Colours::now().ink.getARGB(), p->lanes(), p->playsSounds(), view.from(), view.length(), juce::roundToInt((float) getWidth() * d), juce::roundToInt((float) getHeight() * d) }; if (now == drawn) return; drawn = now;
     picture = juce::Image(juce::Image::ARGB, now.width, now.height, true); juce::Graphics g(picture); const double w = now.width, h = now.height; const auto colour = partColour(*p); const bool light = Colours::now().back.getPerceivedBrightness() > .5f;
     // where the sections begin, so the eye can find its way
     g.setColour(Colours::now().line.withAlpha(.55f)); const auto sections = song.shownSections(); for (int i = 1; i < (int) sections.size(); i++) if (const double x = view.xOf(song.sectionStart(i), w); x > 0 && x < w) g.fillRect((float) x, 0.f, (float) d, (float) h);
@@ -88,13 +88,12 @@ void Lane::refresh() {
         if (a > 1) { g.setColour(Colours::now().ink.withAlpha(.5f)); g.fillRect((float) a, 0.f, (float) d, (float) h); }           // another version starts here
     }
     if (notes) {
-        double lo = 127, hi = 0; for (auto& n : *p->notes) { lo = std::min(lo, n.pitch); hi = std::max(hi, n.pitch); }
-        const Drum order[] = { Drum::crash, Drum::ride, Drum::openHat, Drum::hat, Drum::shaker, Drum::tom, Drum::rim, Drum::clap, Drum::snare, Drum::kick }; std::vector<Drum> used;
-        if (p->isDrums()) for (auto k : order) if (std::any_of(p->notes->begin(), p->notes->end(), [k](auto& n) { return drumFor(n.pitch) == k; })) used.push_back(k);
-        const double rows = p->isDrums() ? (double) used.size() : hi - lo + 1, q = (h - 10 * d) / rows; const auto over = now.plays ? colour : light ? colour.darker(.9f) : colour.brighter(.5f);
-        for (auto& n : *p->notes) {
-            const double a = view.xOf(song.timing.seconds(n.start), w); if (a > w) continue; const double z = view.xOf(song.timing.seconds(n.start + (p->isDrums() ? .5 : n.length)), w); if (z < 0) continue;
-            const double y = p->isDrums() ? (double) (std::find(used.begin(), used.end(), drumFor(n.pitch)) - used.begin()) : hi - n.pitch; g.setColour(over.withAlpha((float) (.45 + .55 * std::min(1., n.strength / 110)))); g.fillRect((float) a, (float) (5 * d + y * q), (float) std::max(1. * d, z - a), (float) std::max(1.5 * d, q - .5 * d));
+        const auto lanes = now.lanes ? soundRows(*p, false) : std::vector<SoundRow>(); const bool chords = !now.lanes && !p->kitSounds.empty(); const auto all = chords ? writtenOut(*p->notes, p->kitSounds, false) : std::vector<Note>(); const auto& drawnNotes = chords ? all : *p->notes;
+        double lo = 127, hi = 0; for (auto& n : drawnNotes) { lo = std::min(lo, n.pitch); hi = std::max(hi, n.pitch); }
+        const double rows = now.lanes ? (double) std::max<size_t>(1, lanes.size()) : hi - lo + 1, q = (h - 10 * d) / rows; const auto over = now.plays ? colour : light ? colour.darker(.9f) : colour.brighter(.5f);
+        for (auto& n : drawnNotes) {
+            const double a = view.xOf(song.timing.seconds(n.start), w); if (a > w) continue; const double z = view.xOf(song.timing.seconds(n.start + (now.lanes ? .5 : n.length)), w); if (z < 0) continue;
+            const double y = now.lanes ? soundRow(lanes, n) : hi - n.pitch; if (y < 0) continue; g.setColour(over.withAlpha((float) (.45 + .55 * std::min(1., n.strength / 110)))); g.fillRect((float) a, (float) (5 * d + y * q), (float) std::max(1. * d, z - a), (float) std::max(1.5 * d, q - .5 * d));
         }
     }
     repaint();

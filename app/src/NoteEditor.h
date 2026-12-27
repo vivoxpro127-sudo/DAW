@@ -26,24 +26,25 @@ private:
     const wb::Part* part() const { return session.song().find(id); }
     bool drums() const { return isDrums; }
     void setRange(); void showChosen(); void go(int bars);
-    int rows() const { return isDrums ? (int) lanes.size() : high - low + 1; }
+    int rows() const { return isDrums ? std::max(1, (int) lanes.size()) : high - low + 1; }
     double width() const { return grid.getWidth(); } double height() const { return grid.getHeight(); }
     const wb::Timing& timing() const { return session.song().timing; }
     double firstStep() const { return timing().stepOfBar(firstBar); } double stepsShown() const { return timing().stepOfBar(firstBar + bars) - firstStep(); }
     double xOf(double step) const { return gutter + (step - firstStep()) / stepsShown() * (width() - gutter); }
     double stepAt(double x) const { return (x - gutter) / (width() - gutter) * stepsShown() + firstStep(); }
     void countBars();
-    int rowOf(double pitch) const; double yOf(double pitch) const { return rowOf(pitch) * height() / rows(); }
+    int rowOf(const wb::Note&) const; double yOf(const wb::Note& n) const { return rowOf(n) * height() / rows(); } void moveTo(wb::Note&, double pitch) const;
     int rowAt(double y) const { return (int) wb::clampTo(std::floor(y / height() * rows()), 0, rows() - 1); }
     double pitchAt(double y) const;
     double shownLength(const wb::Note& n) const { return isDrums ? .8 : n.length; }
     Found find(juce::Point<float>) const;
     void commit(int gesture = 0); void cut(); void strength(double by); void updateButtons();
 
-    static constexpr double gutter = 58;
-    Session& session; const int id; const bool isDrums, isVoice;
+    int gridHeight() const { const int n = (int) lanes.size(); return isDrums ? std::max(n * 18, std::clamp(n * 34, 136, 300)) : 300; }
+
+    Session& session; const int id; const bool isDrums, isVoice; const double gutter;       // isDrums: each row is a sound, not a tone. gutter: room for the names of the rows
     std::vector<wb::Note> notes; std::set<uint32_t> chosen;     // a working copy, handed to the song when a change is finished
-    std::vector<wb::Drum> lanes; int low = 48, high = 72, bars = 4, firstBar = 0, lowestBar = 0, totalBars = 1; bool snap = true;
+    std::vector<wb::SoundRow> lanes; int low = 48, high = 72, bars = 4, firstBar = 0, lowestBar = 0, totalBars = 1; bool snap = true;
     struct Drag { juce::Point<float> from; bool edge = false, moved = false; uint32_t tag = 0; std::map<uint32_t, wb::Note> was; };
     std::optional<Drag> drag; std::optional<juce::Rectangle<float>> band; juce::Point<float> bandFrom; int wordGesture = 0;
 

@@ -31,7 +31,7 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
         say("Finishing the sounds\xe2\x80\xa6");
         plan.pump = std::make_shared<Pump>(pumpNotes(song), song.bpm(), rate); plan.compressors = song.compressors; plan.volume = song.volume;
         if (c.to >= 0) { plan.from = (int64_t) roundHalfUp(c.from * rate.perSecond); plan.to = (int64_t) roundHalfUp(std::min(c.to, song.seconds) * rate.perSecond); if (plan.to <= plan.from) throw FileError("There is nothing between the start and the end you chose."); }
-        for (auto& p : song.parts) if (!p.muted) {
+        for (auto& p : song.parts) if (!p.muted && !song.insteadOf(p)) {
             std::map<int, Audio> ready; std::string trouble;
             for (int k : p.used()) { const auto s = studio.waitFor(recipeOf(song, p, k, folder), control); if (!s.audio) trouble = s.trouble; if (!s.note.empty()) report.warnings.push_back(p.name + ": " + s.note); ready[k] = s.audio; }
             if (!trouble.empty()) { report.warnings.push_back("\xe2\x80\x9c" + p.name + "\xe2\x80\x9d is not in the saved files. " + trouble); continue; }
@@ -96,16 +96,16 @@ std::string sourceReport(const Song& song, const SaveChoices& c, const std::vect
     line("Whole song: " + std::string(song.compressors ? "with" : "without") + " the whole-song compressors, volume " + dB(song.volume)); if (c.mix) line("Final loudness step: " + std::string(c.finish ? "yes, to " + oneDecimal(kFinishedLoudness) + " LUFS with peaks below -1 dB" : "no, saved exactly as it plays"));
     line(""); line("Parts and where their sound comes from"); line("");
     const auto source = [&](const Source& q) {
-        std::string s = q.kind == Source::Kind::recording ? (q.ownLevel ? "stem" : "recording") + std::string(" \"") + q.file + "\"" : q.sound == kOwnKit ? std::string("drum kit made from the stem's own hits") : q.sound == kOwnTone ? std::string("instrument worked out from the stem") : "built-in sound \"" + std::string(recipeFor(q.sound).name) + "\", made by the program";
+        std::string s = q.kind == Source::Kind::recording ? (q.ownLevel ? "stem" : "recording") + std::string(" \"") + q.file + "\"" : q.sound == kOwnKit ? std::string("sounds cut out of the stem, each played whole and at its own pitch") : q.sound == kOwnTone ? std::string("instrument worked out from the stem") : "built-in sound \"" + std::string(recipeFor(q.sound).name) + "\", made by the program";
         if (q.kind == Source::Kind::recording && !q.ownLevel && q.measured) s += ", its loudness matched by " + dB(q.match()); if (q.shift) s += ", moved " + thousands((double) std::abs(q.shift)) + " samples " + (q.shift > 0 ? "later" : "earlier"); return s;
     };
     for (auto& p : song.parts) {
-        line(p.name + (p.muted ? " (muted, so not in the files)" : "")); line("    " + source(p.source()));
+        line(p.name + (p.muted ? " (muted, so not in the files)" : song.insteadOf(p) ? " (not in the files, because \xe2\x80\x9c" + song.insteadOf(p)->name + "\xe2\x80\x9d plays instead)" : std::string())); line("    " + source(p.source()));
         for (auto& k : p.picks) line("    from bar " + std::to_string(k.bar + 1) + ": " + source(p.sources[(size_t) k.source]));
         std::string s = "    volume " + dB(p.volume); if (p.position != 0) s += ", " + std::to_string((int) std::lround(std::abs(p.position) * 100)) + "% " + (p.position < 0 ? "left" : "right"); if (p.tone != 0) s += ", tone " + dB(p.tone * 10); if (p.space > 0) s += ", space " + std::to_string((int) std::lround(p.space * 100)) + "%"; if (p.pump > 0) s += ", pump " + dB(p.pump); line(s);
     }
     std::vector<std::pair<std::string, std::string>> files; const auto add = [&](const Source& q) { if (q.kind == Source::Kind::recording && std::none_of(files.begin(), files.end(), [&](auto& x) { return x.first == q.file; })) files.push_back({ q.file, q.fingerprint }); };
-    for (auto& p : song.parts) if (!p.muted) for (int k : p.used()) add(p.sources[(size_t) k]);
+    for (auto& p : song.parts) if (!p.muted && !song.insteadOf(p)) for (int k : p.used()) add(p.sources[(size_t) k]);
     if (!files.empty()) { line(""); line("Fingerprints of the recordings (SHA-256), as proof of exactly which files were used"); line(""); for (auto& [n, x] : files) line("    " + n + "  " + x); }
     if (!warnings.empty()) { line(""); line("Please note"); line(""); for (auto& w : warnings) line("    " + w); }
     return t;

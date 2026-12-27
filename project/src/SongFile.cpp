@@ -7,14 +7,14 @@ std::vector<Note> readNotes(const Json& list) {
     std::vector<Note> v; v.reserve(list.list().size());
     for (auto& n : list.list()) {
         if (!n.isList() || n.list().size() < 4 || !n[0].isNumber() || !n[2].isNumber()) throw FileError("That song file is damaged: one of its notes cannot be read.");
-        Note q { std::isfinite(n[0].number()) ? n[0].number() : 0, std::max(.01, n[1].number(.5)), clampTo(n[2].number(), 0, 127), clampTo(n[3].number(95), 1, 127), n.list().size() > 4 ? n[4].text() : "", 0 };
+        Note q { std::isfinite(n[0].number()) ? n[0].number() : 0, std::max(.01, n[1].number(.5)), clampTo(n[2].number(), 0, 127), clampTo(n[3].number(95), 1, 127), n.list().size() > 4 ? n[4].text() : "", 0, n.list().size() > 5 ? (int) clampTo(n[5].number(1) - 1, 0, 1000) : 0 };
         v.push_back(std::move(q));
     }
     return v;
 }
 Json writeNotes(const Notes& notes) {
     Json l = Json::makeList();
-    for (auto& n : *notes) { Json q = Json::makeList({ Json(n.start), Json(n.length), Json(n.pitch), Json(n.strength) }); if (!n.word.empty()) q.add(Json(n.word)); l.add(std::move(q)); }
+    for (auto& n : *notes) { Json q = Json::makeList({ Json(n.start), Json(n.length), Json(n.pitch), Json(n.strength) }); if (!n.word.empty() || n.take) q.add(Json(n.word)); if (n.take) q.add(Json(n.take + 1)); l.add(std::move(q)); }
     return l;
 }
 double within(const Json& j, double otherwise, double lo, double hi) { const double v = j.number(otherwise); return std::isfinite(v) ? clampTo(v, lo, hi) : otherwise; }
@@ -115,7 +115,8 @@ Json writeProject(const Song& s) {
         if (!p.picks.empty()) { Json l = Json::makeList(); for (auto& q : p.picks) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("playing", q.source + 1); l.add(std::move(x)); } t.set("changes", l); }
         if (!(p.playing == Playing {})) { const auto& y = p.playing; Json x = Json::makeObject(); x.set("followsTheStem", y.follow).set("tuningInCents", y.tuning).set("attack", y.knobs.attack).set("fade", y.knobs.release).set("thickness", y.knobs.thick).set("brightness", y.knobs.bright).set("octave", y.knobs.octave); t.set("playingStyle", x); }
         if (!(p.effects == Effects {})) { const auto& y = p.effects; Json x = Json::makeObject(); x.set("drive", y.drive).set("bass", y.low).set("middle", y.mid).set("punch", y.punch).set("width", y.width).set("echo", y.echo).set("echoTimeInSteps", y.echoSteps); t.set("effects", x); }
-        if (p.own) { Json x = Json::makeObject(), l = Json::makeList(); for (auto& o : p.own->level) { Json r = Json::makeList(); for (float v : o) r.add(Json(std::round(v * 10.) / 10)); l.add(std::move(r)); } Json y = Json::makeList(); for (float v : p.own->body) y.add(Json(std::round(v * 10.) / 10)); x.set("overtones", l).set("body", y).set("fade", p.own->release).set("copies", p.own->voices).set("detuneInCents", p.own->detune).set("width", p.own->width); t.set("ownInstrument", x); } if (!p.ownKit.empty()) t.set("ownDrumKit", p.ownKit);
+        if (p.own) { Json x = Json::makeObject(), l = Json::makeList(); for (auto& o : p.own->level) { Json r = Json::makeList(); for (float v : o) r.add(Json(std::round(v * 10.) / 10)); l.add(std::move(r)); } Json y = Json::makeList(); for (float v : p.own->body) y.add(Json(std::round(v * 10.) / 10)); x.set("overtones", l).set("body", y).set("fade", p.own->release).set("copies", p.own->voices).set("detuneInCents", p.own->detune).set("width", p.own->width); t.set("ownInstrument", x); } if (!p.ownKit.empty()) t.set(p.kitSounds.empty() ? "ownDrumKit" : "ownSounds", p.ownKit);
+        if (!p.kitSounds.empty()) { Json l = Json::makeList(); for (auto& k : p.kitSounds) { Json x = Json::makeObject(); x.set("key", k.key).set("take", k.take + 1).set("name", k.name).set("usualKey", k.as); if (!k.also.empty()) { Json m = Json::makeList(); for (int a : k.also) m.add(a); x.set("chordWith", m); } l.add(std::move(x)); } t.set("soundsByKey", l); } if (p.from) t.set("madeFromPart", p.from); if (p.band) t.set("holdsEverythingButTheVoices", true);
         if (p.notes) t.set("notes", writeNotes(p.notes));
         parts.add(std::move(t));
     }
@@ -138,7 +139,7 @@ Song readProject(const Json& j) {
         if (const Json& x = t["playingStyle"]; x.isObject()) { auto& y = p.playing; y.follow = within(x["followsTheStem"], 0, 0, 1); y.tuning = within(x["tuningInCents"], 0, -100, 100); y.knobs = { within(x["attack"], 0, -1, 1), within(x["fade"], 0, -1, 1), within(x["thickness"], 0, -1, 1), within(x["brightness"], 0, -1, 1), std::round(within(x["octave"], 0, -4, 4)) }; }
         if (const Json& x = t["effects"]; x.isObject()) p.effects = { within(x["drive"], 0, 0, 1), within(x["bass"], 0, -1, 1), within(x["middle"], 0, -1, 1), within(x["punch"], 0, 0, 1), within(x["width"], 0, 0, 1), within(x["echo"], 0, 0, 1), within(x["echoTimeInSteps"], 3, .25, 32) };
         if (const Json& x = t["ownInstrument"]; x.isObject()) { OwnTone o; for (size_t i = 0; i < o.level.size() && i < x["overtones"].list().size(); i++) for (size_t m = 0; m < o.level[i].size() && m < x["overtones"].list()[i].list().size(); m++) o.level[i][m] = (float) within(x["overtones"].list()[i].list()[m], -90, -200, 60); for (size_t i = 0; i < o.body.size() && i < x["body"].list().size(); i++) o.body[i] = (float) within(x["body"].list()[i], 0, -100, 60); o.release = within(x["fade"], .08, .001, 20); o.voices = (int) within(x["copies"], 1, 1, 9); o.detune = within(x["detuneInCents"], 0, 0, 100); o.width = within(x["width"], 0, 0, 1); p.own = std::make_shared<const OwnTone>(o); }
-        p.ownKit = t["ownDrumKit"].text(); if (p.ownKit.find_first_of("/\\:") != std::string::npos || p.ownKit == "..") throw FileError("This project points to drum sounds outside its own folder.");
+        p.ownKit = t["ownDrumKit"].text(); if (p.ownKit.empty()) p.ownKit = t["ownSounds"].text(); for (auto& x : t["soundsByKey"].list()) { KitSound k { (int) within(x["key"], 60, 0, 127), (int) within(x["take"], 1, 1, 1000) - 1, (int) within(x["usualKey"], 60, 0, 127), x["name"].text(), {} }; for (auto& a : x["chordWith"].list()) k.also.push_back((int) within(a, 60, 0, 127)); p.kitSounds.push_back(std::move(k)); } p.from = (int) within(t["madeFromPart"], 0, 0, 1e6); p.band = t["holdsEverythingButTheVoices"].truthy(); if (p.ownKit.find_first_of("/\\:") != std::string::npos || p.ownKit == "..") throw FileError("This project points to drum sounds outside its own folder.");
         p.sources.clear(); for (auto& q : t["sources"].list()) p.sources.push_back(readSource(q)); if (p.sources.empty()) throw FileError("This project is damaged: one part has no sound.");
         p.chosen = (int) clampTo(t["playing"].number(1) - 1, 0, (double) p.sources.size() - 1);
         for (auto& q : t["changes"].list()) if (const int k = (int) within(q["playing"], 0, 0, 1000) - 1; k >= 0 && k < (int) p.sources.size()) p.picks.push_back({ (int) within(q["bar"], 1, 1, 1e6) - 1, k });

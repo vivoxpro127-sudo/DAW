@@ -98,6 +98,7 @@ void Library::backUp(const fs::path& folder) const {
     } catch (const std::exception&) {}                                  // a missing backup must never get in the way of working
 }
 
+std::string Library::title(const fs::path& folder) const { std::error_code e; if (folder.empty() || !fs::exists(folder / kProjectFile, e)) return {}; try { if (const auto t = Json::parse(readWhole(folder / kProjectFile))["title"].text(); !t.empty()) return t; } catch (const std::exception&) {} return textFrom(folder.filename()); }
 Opened Library::open(const fs::path& folder) const {
     Opened o; o.folder = folder; std::string trouble;
     try { o.song = readProject(Json::parse(readWhole(folder / kProjectFile))); }

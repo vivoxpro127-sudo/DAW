@@ -65,12 +65,12 @@ public:
     const juce::String& making() const { return makingNow; }    // what is being done, empty for nothing
 
     // ---- opening and keeping ----
-    std::vector<wb::Library::Entry> songs() const { return library.songs(); }
+    // One song at a time, and none at the start. Every song stays in its folder, and the one before can be gone on with.
     const wb::fs::path& currentFolder() const { return folder; }
-    bool isBuiltIn() const { return !song().builtIn.empty(); }
-    void start();                                               // the song used last, or the supplied one
-    void open(const wb::Library::Entry&);
-    void startAgainOrRemove();
+    juce::String songBefore() const;                            // its name, empty if there is none
+    void goOn();                                                // opens it
+    void close();                                               // puts the song away, for another one
+    void remove();                                              // moves its folder to the recycle bin
     using Done = std::function<void(juce::String trouble)>;     // empty when it worked
     using Progress = std::function<void(juce::String)>;
     void lookAt(const juce::StringArray& files, std::function<void(std::shared_ptr<wb::Delivery>, juce::String trouble)>);
@@ -95,7 +95,7 @@ public:
 
 private:
     void timerCallback() override;
-    void use(wb::Opened);
+    void use(wb::Opened); void noSong();
     void changed(bool partsToo);
     bool ensureSound();
     void inBackground(std::function<void()> work);               // one job at a time, off the screen thread

@@ -37,6 +37,7 @@ public:
     explicit OpenBox(Session&);
     void look(const juce::StringArray& files);                  // adds these to what was chosen before
     bool mayClose() const override { return !busy; } juce::Component* first() override { return &files; }
+    static std::unique_ptr<juce::FileChooser> chooserFor(Session&, bool wholeFolder); static int chooserKind(bool wholeFolder);
     bool isInterestedInFileDrag(const juce::StringArray&) override { return !busy; } void filesDropped(const juce::StringArray& f, int, int) override { look(f); }
 private:
     void layOut(Stack&) override; int widest() const override { return 700; } void choose(bool folder); void list(); bool clear() const; void goWhenFree(); void go(bool here); void working(bool); void tell(const juce::String&, bool trouble);

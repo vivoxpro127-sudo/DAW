@@ -12,7 +12,7 @@ public:
         const juce::File songs = test ? juce::File(home).getChildFile("Songs") : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Song Workbench"), settings = (test ? juce::File(home) : juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Song Workbench")).getChildFile("settings.json");
         juce::LookAndFeel::setDefaultLookAndFeel(&look); songs.createDirectory(); settings.getParentDirectory().createDirectory();
         session = std::make_unique<Session>(songs, juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile("builtin"), settings); window = std::make_unique<Window>(*session); juce::Desktop::getInstance().addDarkModeSettingListener(this);
-        juce::MessageManager::callAsync([this, line] { if (!session) return; session->start(); if (line.isNotEmpty()) anotherInstanceStarted(line); });
+        juce::MessageManager::callAsync([this, line] { if (session && line.isNotEmpty()) anotherInstanceStarted(line); });
     }
     void shutdown() override { juce::Desktop::getInstance().removeDarkModeSettingListener(this); if (window && session) session->keepSetting("window", window->getWindowStateAsString()); window.reset(); session.reset(); juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
     void systemRequestedQuit() override {

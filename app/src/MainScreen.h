@@ -15,11 +15,11 @@ public:
     void rebuild(); void refresh(); void moved();
     int heightFor(int width) const; void resized() override; void paint(juce::Graphics& g) override { g.fillAll(kYellow); }
     static int sideFor(int width) { return std::max({ 16, width * 3 / 100, (width - 1240) / 2 + width * 3 / 100 }); }
-    juce::ComboBox songs; Press open { "Open a song" }, save { "Save files" }, sound { "Sound output" };
+    Press open { "New song" }, save { "Save files" }, sound { "Sound output" };
 private:
     void placeSections();
     float titleSize(int width) const { return juce::jlimit(24.f, 38.f, (float) width * .044f); }
-    Session& session; std::vector<wb::Library::Entry> entries; juce::String title; PlayButton play; Press repeat { "Repeat section" }, stems { "Hear the stems" }, compare { "Hear the original band" }, finished { "Hear as finished song" }; Words where { {}, lettering(16, Weight::heavy) };
+    Session& session; juce::String title; PlayButton play; Press repeat { "Repeat section" }, stems { "Hear the stems" }, compare { "Hear the original band" }, finished { "Hear as finished song" }; Words where { {}, lettering(16, Weight::heavy) };
     juce::Component strip; juce::Viewport stripView; std::vector<std::unique_ptr<Press>> sections; int lit = -1; std::vector<wb::Section> shown; wb::Timing shownTiming; Words name { {}, lettering(30, Weight::title) };
 };
 
@@ -33,6 +33,16 @@ private:
     Session& session; TimeView& view; Press out { "" }, in { "" }, whole { "Whole song" };
 };
 
+// What there is to see without a song: the place to drop one.
+class DropHere : public juce::Component {
+public:
+    explicit DropHere(Session&);
+    void refresh(); int heightFor(int width) const; void resized() override; void paint(juce::Graphics&) override; void over(bool on) { if (on != lit) { lit = on; repaint(); } }
+    Press files { "Choose files" }, folder { "Choose a folder" }, goOn;
+private:
+    Session& session; bool lit = false; Words heading { "Drop your stems here", lettering(34, Weight::title) }, about { "A folder, a ZIP, or the WAV or FLAC files themselves. The program does the rest: it writes down their notes, makes the instruments, and plays the song.", lettering(16) }, more { "The finished song can come along, to compare with. Note files (MIDI), song files and projects from this program open too. Your files are copied and never changed.", lettering(14), true };
+};
+
 class MainScreen : public juce::Component, public juce::FileDragAndDropTarget, private Session::Listener, private juce::Timer {
 public:
     explicit MainScreen(Session&);
@@ -40,16 +50,16 @@ public:
     void resized() override; void paint(juce::Graphics& g) override; bool keyPressed(const juce::KeyPress& k) override { return shortcut(k); }
     bool shortcut(const juce::KeyPress&);
     bool isInterestedInFileDrag(const juce::StringArray&) override { return true; } void filesDropped(const juce::StringArray&, int, int) override;
-    void fileDragEnter(const juce::StringArray&, int, int) override { dropping = true; repaint(); } void fileDragExit(const juce::StringArray&) override { dropping = false; repaint(); } void paintOverChildren(juce::Graphics&) override;
+    void fileDragEnter(const juce::StringArray&, int, int) override { dropping = true; drop.over(true); repaint(); } void fileDragExit(const juce::StringArray&) override { dropping = false; drop.over(false); repaint(); } void paintOverChildren(juce::Graphics&) override;
     void lookChanged();                                         // Windows went from light to dark or back
     void take(const juce::StringArray& files);
     void compareWithOriginal() { openPanel(3); }                // or closes it
 private:
     void songOpened() override; void songChanged() override; void soundsChanged() override; void moved() override; void said(const juce::String&) override; void timerCallback() override;
-    void showBox(std::unique_ptr<Box>); void layPage(); void startAgainLabel(); void toggleRow(int id); void showMessage(); void openPanel(int which); void addPart(); int rowsWidth() const;
+    void showBox(std::unique_ptr<Box>); void choose(bool wholeFolder); void layPage(); void removeLabel(); void toggleRow(int id); void showMessage(); void openPanel(int which); void addPart(); int rowsWidth() const;
     Session& session; TimeView time; Header header; TimeBar bar; juce::TooltipWindow tips { this, 600 };
     struct Page : juce::Component {} page; juce::Viewport view; Words stylesHeading { "Instruments", lettering(18, Weight::heavy) }, stylesNote { "One press changes every instrument. You can still pick each one yourself below.", lettering(14), true };
-    Words noSongs { text("Drop the stems of a song onto this window: a folder, a ZIP, or loose WAV or FLAC files. The program writes down their notes, makes an instrument for each one, and plays the song with them. MIDI files, song files and packed projects open too."), lettering(16, Weight::strong) };
-    std::vector<std::unique_ptr<Press>> styles; Press likeStems { "Like the stems" }; std::vector<std::unique_ptr<PartRow>> rows; WholeSong whole; Press speed { "Speed, bars and key" }, sections { "Sections" }, make { "Turn the stems into instruments" }, add { "Add a part" }; std::unique_ptr<SongPanel> panel; int panelOpen = 0; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
-    juce::String message; Words messageText { {}, lettering(15, Weight::strong) }; Press messageClose { "Close" }; std::unique_ptr<Box> box; bool dropping = false, sure = false; wb::fs::path openFolder; int openPart = 0;
+    DropHere drop { session };
+    std::vector<std::unique_ptr<Press>> styles; Press likeStems { "Like the stems" }; std::vector<std::unique_ptr<PartRow>> rows; WholeSong whole; Press speed { "Speed, bars and key" }, sections { "Sections" }, make { "Turn the stems into instruments" }, add { "Add a part" }; std::unique_ptr<SongPanel> panel; int panelOpen = 0; Press undo { "Undo" }, redo { "Redo" }, remove, about { "About" }; Words saved { {}, lettering(14), true };
+    juce::String message; Words messageText { {}, lettering(15, Weight::strong) }; Press messageClose { "Close" }; std::unique_ptr<Box> box; std::unique_ptr<juce::FileChooser> chooser; bool dropping = false, sure = false; wb::fs::path openFolder; int openPart = 0;
 };

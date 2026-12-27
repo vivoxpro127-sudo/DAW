@@ -68,7 +68,7 @@ void Desk::refresh(bool jump, bool mixChanged) {
         StripSettings t; t.heard = originalHeard(song, listen); if (song.matchOriginal && song.original.measured && !listen.missing) t.volume = (bandKnown ? bandLoudness : estimateBandLoudness(song)) - song.original.loudness;
         sound->setStrip(0, t, jump || fresh);
     }
-    std::vector<Notes> drums; for (auto& p : song.parts) if (p.isDrums() && p.notes && !p.muted) drums.push_back(p.notes);
+    std::vector<Notes> drums; for (auto& p : song.parts) if (p.isDrums() && p.notes && !p.muted && !song.insteadOf(p)) drums.push_back(p.notes);
     if (drums != pumpFrom || !(pumpTiming == song.timing)) { pumpFrom = drums; pumpTiming = song.timing; sound->setPump(std::make_shared<Pump>(pumpNotes(song), song.bpm(), song.soundRate())); }
     sound->setFinalLevel(listen.asFinished && finishedKnown, decibels(kFinishedLoudness - finishedLoudness));
     studio.want(std::move(wanted)); placeRepeat(); placeClick();
@@ -103,7 +103,7 @@ void Desk::askGauge() {
     if ((!band && !finished && !height) || waiting() || listen.missing || listen.stems || std::chrono::steady_clock::now() - lastChange < std::chrono::milliseconds(400)) return;
     const auto plan = [&](bool onlyBand) {
         MixPlan m; m.rate = song.soundRate(); m.seconds = song.seconds; m.pump = std::make_shared<Pump>(pumpNotes(song), song.bpm(), song.soundRate()); m.compressors = song.compressors; m.volume = song.volume;
-        for (auto& p : song.parts) if (!p.muted && !(onlyBand && !song.originalIsWhole && p.isVoice()) && !slots[p.id].playing.empty()) m.parts.push_back({ slots[p.id].playing, withEcho(song, plainStrip(p, true), p) });
+        for (auto& p : song.parts) if (!p.muted && !song.insteadOf(p) && !(onlyBand && !song.originalIsWhole && p.isVoice()) && !slots[p.id].playing.empty()) m.parts.push_back({ slots[p.id].playing, withEcho(song, plainStrip(p, true), p) });
         return m;
     };
     if (band) { askedBand = mixVersion; gauge.ask(plan(true), Gauge::band, mixVersion); }
