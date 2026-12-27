@@ -32,7 +32,7 @@ You then get:
 
 Songs that are not built from loops use the method of version 0.4.
 
-On the test machine (4 cores) your song of 7:45 took about a minute and a half. Your laptop will need longer.
+On the test machine (4 cores) your song of 7:45 took about two minutes. Your laptop will need longer.
 
 ## How good it is, on your own song
 
