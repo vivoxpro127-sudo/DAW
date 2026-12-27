@@ -15,7 +15,10 @@ A standalone Windows 11 music program. **The goal since 27 December 2026 (the ow
 - **Version 0.4.0: built, sent to the owner** (27 December 2026). What it does, how well, and what is unfinished: `docs/version-0.4/1-results.md`.
 - **The owner tried 0.4.0 on their real song** (27 December 2026): the bass is good; the drums are wrong and the synths have gaps; `instrumental.wav` must be treated as the whole track without the vocals; if no accurate notes can be made, keep the stem; no list of songs, just drop the stems (and the original, if needed).
 - **Version 0.5.0** answers those four points: `docs/version-0.5/1-results.md`.
-- **Next:** what the owner hears decides. After that: the owner's own VST3 plug-ins, presets and templates, an installer, a user guide.
+- **The owner's verdict on 0.5.0** (27 December 2026): "It's a vast improvement. There are now very easily identifiable patterns, and the kicks are all in the right place."
+- **Paused.** The owner is separating the stems of a few different tracks and will report how the program does on them. Start with what they say: 0.5.0 has only been tried on one real song.
+- **Ideas put to the owner, nothing chosen or started yet:** a block view (one row per part, one block per 8 bars, to switch, copy and move patterns); better sounds (own samples and VST3 plug-ins played by the same notes); tidying tools (split or join rows, move a drum hit to another sound); mixing parts of several songs; then installer, user guide and presets. Open question to them: rearrange and remix first, or better sounds first?
+- **Small thing promised for the next version:** in the box for bringing in files (`app/src/Boxes.cpp`), "The whole band in one file (used if its stems are not here)" is out of date and gets cut off. It should say that it is the whole track without the vocals. "Other" should say that it includes synths.
 
 What the owner said that shapes later work:
 
