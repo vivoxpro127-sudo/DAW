@@ -32,6 +32,8 @@ You then get:
 
 Songs that are not built from loops use the method of version 0.4.
 
+On the test machine (4 cores) your song of 7:45 took about a minute and a half. Your laptop will need longer.
+
 ## How good it is, on your own song
 
 Likeness: how much of the sound two recordings have in common, from 0 to 1.
@@ -43,7 +45,13 @@ Likeness: how much of the sound two recordings have in common, from 0 to 1.
 
 The last column shows how much a loop in your stem differs from its own repeat. The program now comes closer than that.
 
-The main synth line has 464 notes, counted from the stem. Version 0.4 had 289 of them right, version 0.5 has 452.
+The main synth line, checked at 464 moments: is the right tone the loudest one?
+
+| | Right tone |
+|---|---|
+| Your stem itself (other sounds cover the line at times) | 407 |
+| Version 0.4 | 289 |
+| Version 0.5 | 406 |
 
 ## When a stem is kept
 
@@ -58,6 +66,7 @@ Vocals always stay the recording. Notes that you supply yourself are always used
 ## Not finished, or not proven
 
 - Tried on one real song only, yours. The rules may need changes for the next one.
+- Pressing Play could not be tried with the Windows program here, because there is no real sound card. What it would play was compared with the saved file instead, and they are the same. The part that talks to the sound card has not changed since version 0.4.
 - A hi-hat that only ever plays together with a snare becomes part of that snare.
 - The names of the drum sounds are a guess. The sounds themselves are not.
 - A note that you add at a pitch that never occurs in the stem uses the nearest sound of that synth, moved in pitch. The further away, the less natural.
