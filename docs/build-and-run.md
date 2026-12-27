@@ -2,12 +2,14 @@
 
 ## Run the supplied program
 
-1. Right-click the supplied ZIP (`Song Workbench 0.2.1.zip`) and choose **Extract All**. Do not start it from inside the ZIP.
+1. Right-click the supplied ZIP (`Song Workbench 0.3.0.zip`) and choose **Extract All**. Do not start it from inside the ZIP.
 2. Open the folder and double-click **Song Workbench**.
 3. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**. It appears because the program has no paid signature.
 4. Press **Sound output** and choose your sound card. If your card has its own low-delay (ASIO) driver, choose that.
 5. Press **Play**. Other programs are silent while this one has the card.
-6. Drop your vocals and original band, as WAV, onto the window.
+6. Drop a ZIP or folder with the stems of any song onto the window. WAV and FLAC work, and the original mix and MIDI files can come along.
+
+You can delete the folder of an older version. Your songs open in the new one.
 
 | Where | What |
 |---|---|
@@ -40,6 +42,12 @@ This has not been tried yet, because no Windows computer was available. If a ste
 
    ```powershell
    .\build\Release\engine_tests.exe
+   ```
+
+   A second set presses the real buttons on a window you can watch:
+
+   ```powershell
+   .\build\screen_tests_artefacts\Release\screen_tests.exe
    ```
 
 6. The program is `build\SongWorkbench_artefacts\Release\Song Workbench.exe`. Copy the `builtin` folder from the supplied program next to it to get Highlighter.

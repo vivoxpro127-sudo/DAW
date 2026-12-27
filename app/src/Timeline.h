@@ -45,10 +45,11 @@ private:
 class Ruler : public TimeArea, private juce::ScrollBar::Listener {
 public:
     Ruler(Session&, TimeView&);
-    void refresh() { place(); repaint(); } void moved() { placeLine(line); }
+    void refresh() { place(); repaint(); } void moved() { placeLine(line); if (session.hasSong() && session.song().sectionAt(session.desk().position()) != lit) repaint(); }
     void paint(juce::Graphics&) override; void resized() override { place(); }
     static constexpr int height = 52;
 private:
+    int lit = -1;
     void place(); void scrollBarMoved(juce::ScrollBar*, double) override;
     juce::ScrollBar bar { false }; Line line;
 };

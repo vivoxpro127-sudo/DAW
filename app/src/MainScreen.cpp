@@ -76,7 +76,7 @@ void TimeBar::resized() {
 
 MainScreen::MainScreen(Session& s) : session(s), time(s), header(s), bar(s, time), whole(s) {
     addAndMakeVisible(bar); page.addAndMakeVisible(whole); time.onChange = [this] { bar.refresh(); for (auto& r : rows) r->viewChanged(); };
-    setWantsKeyboardFocus(true); addAndMakeVisible(header); addAndMakeVisible(view); view.setViewedComponent(&page, false); view.setScrollBarsShown(true, false); view.setScrollBarThickness(12); addChildComponent(messageText); addChildComponent(messageClose); messageText.place = juce::Justification::centredLeft; messageClose.textSize = 14; messageClose.setTitle("Close this message"); messageClose.onClick = [this] { said({}); };
+    setWantsKeyboardFocus(true); addAndMakeVisible(header); addAndMakeVisible(view); view.setViewedComponent(&page, false); view.setScrollBarsShown(true, false); view.setScrollBarThickness(12); addChildComponent(messageText); addChildComponent(messageClose); messageText.place = juce::Justification::centredLeft; messageClose.textSize = 14; messageClose.setTitle("Close this message"); messageClose.onClick = [this] { session.say({}); };
     page.addAndMakeVisible(stylesHeading); page.addAndMakeVisible(stylesNote); page.addChildComponent(noSongs);
     for (auto& st : wb::styles()) { auto b = std::make_unique<Press>(text(st.name)); b->onClick = [this, &st] { session.edit([&](Song& x) { for (auto& p : x.parts) if (p.playsSounds() && *st.soundFor(p.role)) p.source().sound = st.soundFor(p.role); }); }; page.addAndMakeVisible(*b); styles.push_back(std::move(b)); }
     for (auto* b : { &speed, &sections, &check, &add }) page.addAndMakeVisible(b); speed.onClick = [this] { openPanel(1); }; sections.onClick = [this] { openPanel(2); }; check.onClick = [this] { openPanel(3); }; bar.facts.onClick = [this] { if (panelOpen != 1) openPanel(1); view.setViewPosition(0, 0); }; add.onClick = [this] { addPart(); };
@@ -125,7 +125,7 @@ bool MainScreen::shortcut(const juce::KeyPress& k) {
 void MainScreen::openPanel(int which) {
     panel.reset(); panelOpen = panelOpen == which ? 0 : which; if (panelOpen == 1) panel = std::make_unique<SpeedPanel>(session); else if (panelOpen == 2) panel = std::make_unique<SectionsPanel>(session); else if (panelOpen == 3) panel = std::make_unique<CheckPanel>(session);
     if (panel) { page.addAndMakeVisible(*panel); if (panelOpen == 3 && !session.findingsFit() && !session.hearing()) session.hear(Song::findPlaces); panel->onHeight = [this] { layPage(); }; } else if (session.desk().listening().missing) session.desk().setMissing(false);
-    if (panelOpen == 3 && message.contains("Check the stems")) { message = {}; showMessage(); }                   // it asked for this panel
+    if (panelOpen == 3 && message.contains("Check the stems")) session.say({});                   // it asked for this panel
     speed.setToggleState(panelOpen == 1, juce::dontSendNotification); sections.setToggleState(panelOpen == 2, juce::dontSendNotification); check.setToggleState(panelOpen == 3, juce::dontSendNotification); layPage(); if (session.hasSong()) songChanged();
 }
 void MainScreen::addPart() {
@@ -161,7 +161,7 @@ void MainScreen::songChanged() {
 }
 void MainScreen::soundsChanged() { for (auto& r : rows) r->soundsChanged(); whole.refresh(); header.refresh(); showMessage(); }
 void MainScreen::moved() { header.moved(); if (session.hasSong()) { if (session.desk().playing()) time.follow(session.desk().position()); bar.ruler.moved(); if (panel) panel->moved(); } for (auto& r : rows) r->moved(); }
-void MainScreen::said(const juce::String& s) { message = s; showMessage(); }
+void MainScreen::said(const juce::String& s) { message = panelOpen == 3 && s.contains("Check the stems") ? juce::String() : s; showMessage(); }        // no need to point at a panel that is open
 void MainScreen::showMessage() {
     juce::String t = message, original; if (session.hasSong() && session.song().hasOriginal && (session.desk().listening().compare || !session.desk().originalState().waiting)) original = text(session.desk().originalState().message);
     if (t.isEmpty()) t = original; if (t.isEmpty() && session.hasSong() && session.desk().measuring()) t = text("Measuring how loud the finished song will be\xe2\x80\xa6"); if (t.isEmpty() && session.hasSong() && session.hearing()) { const int f = session.hearing(); juce::StringArray w; if (f & Song::findSpeed) w.add("speed and bars"); if (f & Song::findKey) w.add("key"); if (f & Song::findSections) w.add("sections"); juce::String all = w.joinIntoString(", "); if (w.size() > 1) all = w.joinIntoString(", ", 0, w.size() - 1) + " and " + w[w.size() - 1];

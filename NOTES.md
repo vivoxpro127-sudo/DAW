@@ -10,18 +10,21 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 
 - **Stage 1 (study and plan): approved** ("Approve with suggestions": every suggested default is now a decision).
 - **Stage 2 (move it over): approved** (26 December 2026). Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that: the owner reports that it starts and plays on their computer (26 December 2026). It plays in sole-use mode through the BT-W6 dongle at 48,000, 40 ms delay. Not yet known: the results of the listening list. Results, known differences and what is unproven: `docs/stage-2/1-results.md`.
-- **Next, when the owner sends things:** compare the full mix with the song saved from the web page, by subtraction; point the supplied song at the owner's WAVs; act on what the owner heard on a real sound card.
-- **Stage 3 (stems): plan approved 26 December 2026, being built.** As described in the brief and `docs/stage-1/3-design-and-risks.md`.
-  - **Highlighter is only an example** (owner, 26 December 2026). Dropping in a ZIP of any song, in any style, must fill the program with the same kinds of content. Today a ZIP works only if it holds a song file or a MIDI file; other WAVs in it are ignored. The program also assumes four beats in a bar and one speed for display. Stage 3 must lift both limits.
-  - The owner makes their own high-quality stems, so the program opens them exactly as they are and needs no splitter. Splitting inside the program is an optional extra at most: the best ready-made splitters work at 44,100 only, which clashes with the rate rule for 48,000 songs. Proposed, waiting for the owner's answer: check each stem for leaks, and all stems added together against the original mix.
-  - The owner's stems come from their own Colab notebook (python-audio-separator 0.49.2). Per song it writes `stems/` (vocals, instrumental, drums, bass, other), `analysis.json` (`bpm`, `key`, `beats_s`, `downbeats_s`, `phrase_starts_s`, `lufs`) and `warped/` (time-stretched copies). Stage 3 should take that folder or a ZIP of it: `stems/` as parts, except `instrumental` as the original band; `analysis.json` as a starting point for speed, bars and key; never `warped/`.
-  - Some songs come from Suno, others do not, so stage 3 must take stems from either source. Suno's splitter names its parts (up to 12): lead vocals, backing vocals, drums, bass, percussion, guitar, keyboards, strings, synth, brass, woodwinds, other. Recognise all of these, plus the notebook's names. Suno can also make a MIDI file from a single stem: attach it to the stem it belongs to. What rate and bit depth its stems have is not confirmed; read it from the files.
-  - **Notes must be worked out from the audio** (owner, 26 December 2026). Suno MIDI is only a bonus: not every song comes from Suno, and the owner gets 20 downloads a month there. So stage 5's note detection has to work without any MIDI, and must be able to save what it finds as a MIDI file.
-  - Found by reading that tool's source: by default it changes everything to 44,100, lowers each file whose peak passes 0.9 by its own amount, and writes only 16 bits of detail even in 24-bit files. The notebook also throws away the vocals the second splitter still finds, so its stems do not add up to the mix. Cures: `sample_rate` set to the file's own rate, `use_soundfile=True` with a 32-bit copy as input and some headroom, and adding that leftover to `other`. The owner asked for a corrected copy (26 December 2026). It is a new notebook with its own output folder; theirs is untouched.
+- **Stage 3 (stems): built, version 0.3.0, waiting for the owner's approval** (27 December 2026). What it does, how well, and what is unproven: `docs/stage-3/1-results.md`.
+- **Next, when the owner sends things:** act on both listening lists; try the first real ZIPs from Suno and from the corrected notebook (nobody has seen the exact names, rates and bit depths of Suno's files yet).
+- **Then stage 4 (effects), after approval.** Presets and templates were promised for it. Give the plan first.
+
+What the owner said that shapes later work:
+
+  - **Highlighter is only an example** (26 December 2026). Any song, in any style, must work.
+  - The owner makes their own high-quality stems, so splitting inside the program is an optional extra at most: the best ready-made splitters work at 44,100 only, which clashes with the rate rule for 48,000 songs.
+  - The owner's stems come from their own Colab notebook (python-audio-separator 0.49.2). It writes `stems/`, `analysis.json` and `warped/` (time-stretched copies, never used here). A corrected copy was made for them: a ZIP with `stems/`, maybe `stems finer/`, `analysis.json`, `original.wav` or `.flac`, and `notes.mid` if there is one. It has only been tested with a stand-in splitter. It is not in this repository.
+  - Other songs come from Suno, up to 12 stems, sometimes with MIDI.
+  - **Notes must be worked out from the audio** (26 December 2026). Suno MIDI is only a bonus: not every song comes from Suno, and the owner gets 20 downloads a month there. So stage 5's note detection has to work without any MIDI, and must be able to save what it finds as a MIDI file.
 
 ## Rules that must never be broken
 
-1. No lossy audio, ever: no MP3 and the like, in or out. Turning FLAC into WAV and back is allowed, because nothing is lost (the owner's correction, 26 December 2026; before that, WAV only). Prove it with the fingerprint inside the FLAC, and never change the rate on the way. The program itself still opens and saves WAV only.
+1. No lossy audio, ever: no MP3 and the like, in or out. Turning FLAC into WAV and back is allowed, because nothing is lost (the owner's correction, 26 December 2026; before that, WAV only). Prove it with the fingerprint inside the FLAC, and never change the rate on the way. Since stage 3 the program opens FLAC too. It saves WAV only.
 2. Never change a sample rate anywhere, even inside a feature. No playing faster or slower to change pitch. No higher rate inside effects.
 3. One rate per project, taken from its first WAV. Refuse others and say why.
 4. Play only through Windows exclusive mode or ASIO, at the project's rate. Never fall back.
@@ -38,6 +41,7 @@ A standalone Windows 11 music program, replacing a web page called "Song workben
 | `docs/stage-1/2-faults.md` | Faults, each needing "fix" or "copy" |
 | `docs/stage-1/3-design-and-risks.md` | Design, risks, licences, questions |
 | `docs/stage-2/1-results.md` | What stage 2 delivers, how close it is, what is unproven, listening list |
+| `docs/stage-3/1-results.md` | The same for stage 3 |
 | `docs/build-and-run.md` | Steps for the owner to run or build it |
 
 ## Decisions
@@ -57,20 +61,21 @@ All approved by the owner with "Approve with suggestions". The faults are descri
 | S1, S2 synths leaning right | Centred. The old placement stays available as a switch |
 | S3 to S11 | Fixed as suggested, except S8 (random stream) and S11 (note preview at a fixed level), which are copied |
 | C1 to C9, F1 to F11 | Fixed as suggested |
-| Not in stage 2 | Left/right position, light/dark switch, renaming or adding parts, editing sections or speed, copy and paste, select all |
+| Still to come | Light/dark switch, copy and paste, select all in the note editor |
+| Songs made of stems | Stems are played untouched. Whole-song compressors and even loudness start off, so the parts add up to exactly their sum |
 
 The owner's computer: Windows 11 laptop, Intel N150 (a low-power processor), 16 GB memory, built-in Intel graphics. Keep every later stage light on the processor. Sound: Realtek High Definition Audio built in, but the owner listens only through Bluetooth headphones (aptX Lossless) on a Creative BT-W6 USB dongle. The program cannot see the Bluetooth link, which may compress the sound or change its rate, and adds delay.
 
-Still wanted from the owner: the listening list, access for the Claude GitHub App so work can be pushed.
+Still wanted from the owner: both listening lists, and a ZIP of a real song.
 
 ## How the code is laid out
 
 | Folder | Contents |
 |---|---|
 | `engine/` | The sound: instruments, effects, mixer, WAV, ZIP. No screen, no JUCE |
-| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). No JUCE |
-| `app/` | The window and the sound card, with JUCE 9.0.7. `Session` joins the song, the sound and the files; `SoundOutput` is the only code that touches a sound card |
-| `tests/`, `tools/test.sh` | Automatic tests. `tools/reference/` makes the browser and Node references |
+| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). Dropped files (`Intake` names them, `Import` makes the song). Listening (`Detect` finds beats, `Ear` the rest). No JUCE |
+| `app/` | The window and the sound card, with JUCE 9.0.7. `Session` joins the song, the sound and the files; `SoundOutput` is the only code that touches a sound card. `Timeline` draws ruler and waveforms, `SongPanels` holds the panels for speed, sections and checks, `Boxes` the windows for opening and saving |
+| `tests/`, `tools/test.sh` | Automatic tests. `tests/screen/` presses the real buttons of the real screen, without a sound card (`screen_tests`, `--list`, `--pictures <folder>`). `tools/reference/` makes the browser and Node references |
 | `tools/rate-rule.cmake` | Stops the build if a banned, rate-changing piece is used |
 | `tools/windows-from-linux/` | Makes the Windows program on Linux, for trying it in Wine |
 
@@ -111,6 +116,20 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - `WORKBENCH_HOME` (an environment variable) moves songs and settings to a test folder.
 - Fonts: Figtree and Unbounded are used if their `.ttf` files (Regular, SemiBold, ExtraBold; SemiBold) are in `app/assets/fonts`. Without them the program uses Segoe UI, which Windows has.
 
+## Technical facts found in stage 3
+
+- Stems are kept in memory at the file's own bit depth, not as wide numbers, so 24 stems of ten minutes take 4.5 GB at 24 bits. Opening that song's ZIP takes under 30 seconds here, playing it 9% of one core, saving it with all parts 46 seconds.
+- **Time.** `Timing` turns bars into seconds. A song has one speed, or a list of speeds, one per bar if it drifts. Changing the speed of a song with recordings only moves the bar lines; without recordings it changes the music.
+- **Listening** works at the song's own rate with plain sums, no trained model and no lower-rate copy. Beats: a pulse from where sounds start, then the best path through it. Bars: chord changes, bass and drums. The answers are marked as guesses (`guessedSpeed`, `guessedKey`, `guessedSections`) until the owner corrects or confirms them. `toFind` says what is still to be listened for.
+- Measured on 36 artificial songs: 34 speeds, about 30 keys, 134 of 144 section borders right. Tune it on real songs, not on more artificial ones.
+- **Lining up**: a stem is compared with the original mix at its seven loudest places. A shift is only reported if it makes the stem fit the original better after the other stems are taken away; without that check, very regular sounds gave a false alarm of one sample.
+- **Leaks** are only reported if the quiet moments of a stem really hold the sound of the others, not merely sound at the same moments.
+- A stem that is saved untouched is written bit for bit, without the usual rounding noise (`WavWriter::fits`).
+- The echo does nothing while there is nothing to echo. For stems without Space that saves most of the work.
+- Song files carry the whole project under `workbench.project`. If the web page's own fields were changed since, those win.
+- Projects are version 2. Version 1 (0.2.1) opens, and Highlighter then saves the very same samples as 0.2.1 did.
+- In JUCE, an edit that rebuilds the rows must wait until the click that caused it is over (`callAsync` with a `SafePointer`), or the program crashes. `juce::String (x, 0)` prints all decimals.
+
 ## Trying the Windows program on Linux
 
 - `tools/windows-from-linux/prepare.sh` makes the build kit. The finished program runs in Wine 9.
@@ -119,7 +138,7 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - Programs from this kit always draw without the graphics card (a change `prepare.sh` makes to its JUCE copy), because the other way cannot be seen in Wine. A build with Microsoft's compiler uses the card; `WORKBENCH_DRAWING=plain` turns that off for the main window.
 - Wine has no working sole-use mode with event timing, so that path can only be tested on real Windows. With Wine's ALSA sound driver, JUCE's question about 64 channels crashes Wine itself; use its PulseAudio driver.
 - The low-delay path was tested with a small pretend ASIO driver (not kept here, because it needs Steinberg's header): it records what it is sent, and can offer the wrong rates, lie about its rate, run at the wrong speed or vanish. Worth making again for later stages.
-- `engine_tests` also builds for Windows and passes in Wine.
+- `engine_tests` and `screen_tests` also build for Windows and pass in Wine.
 
 ## Working environment
 

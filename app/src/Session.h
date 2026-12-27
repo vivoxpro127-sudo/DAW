@@ -49,7 +49,7 @@ public:
     SoundOutput& output() { return card; }
     void playOrPause(); void seek(double seconds);
     void previewNote(const wb::Part&, const wb::Note&);
-    void say(const juce::String&);
+    void say(const juce::String&); void sayOfCard(const juce::String&);
     double tooLoudBy() const { return tooLoud > 1 ? 20 * std::log10((double) tooLoud) : 0; }     // dB above what a sound card can play, since the last change
 
     // ---- listening to the stems, in the background ----
@@ -99,5 +99,5 @@ private:
     wb::Library library; wb::Saver saver { library }; wb::Studio studio; SoundOutput card; std::unique_ptr<wb::Desk> player; wb::History history; wb::fs::path folder;
     std::thread worker; bool working = false; std::shared_ptr<wb::BuildControl> job; std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>>(true) };
     std::thread ear; std::shared_ptr<wb::BuildControl> earControl; int hearingFor = 0; bool hearFailed = false; std::optional<wb::Findings> found; std::vector<wb::Source> foundFor; float tooLoud = 0;
-    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false; juce::String lastSaved;
+    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false, ofCard = false; juce::String lastSaved, shownMessage, underneath;
 };

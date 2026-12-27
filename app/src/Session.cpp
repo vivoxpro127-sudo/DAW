@@ -12,7 +12,7 @@ Session::Session(const juce::File& songsFolder, const juce::File& builtIn, const
     : settingsFile(settingsAt), library(pathOf(songsFolder), pathOf(builtIn), [](const fs::path& p) { return fileOf(p).moveToTrash(); }), player(std::make_unique<Desk>(studio)) {
     if (auto v = juce::JSON::parse(settingsFile); auto* o = v.getDynamicObject()) settings = o;
     player->mixerWillChange = [this] { card.close(); };
-    card.stoppedByItself = [this](const juce::String& why) { player->pause(); say(why); listeners.call(&Listener::soundsChanged); };
+    card.stoppedByItself = [this](const juce::String& why) { player->pause(); sayOfCard(why); listeners.call(&Listener::soundsChanged); };
     const SoundOutput::Choice kept { setting("outputType").toString(), setting("outputName").toString(), setting("outputType").toString() == "ASIO" };
     if (kept.name.isNotEmpty()) { const auto all = card.choices(); if (std::find(all.begin(), all.end(), kept) != all.end()) card.choose(kept); }
     player->setAsFinished((bool) setting("asFinished", false));
@@ -26,7 +26,12 @@ Session::~Session() {
 
 void Session::onScreen(std::function<void()> f) { juce::MessageManager::callAsync([f = std::move(f), a = alive] { if (*a) f(); }); }
 void Session::inBackground(std::function<void()> work) { if (worker.joinable()) worker.join(); working = true; worker = std::thread([this, work = std::move(work)] { work(); onScreen([this] { working = false; }); }); }
-void Session::say(const juce::String& s) { listeners.call(&Listener::said, s); }
+void Session::say(const juce::String& s) { shownMessage = s; ofCard = false; listeners.call(&Listener::said, s); }
+// A message about the sound card covers the one that was there, which comes back once the card is all right.
+void Session::sayOfCard(const juce::String& s) {
+    if (s.isEmpty()) { if (!ofCard) return; ofCard = false; shownMessage = underneath; } else { if (!ofCard) underneath = shownMessage; ofCard = true; shownMessage = s; }
+    listeners.call(&Listener::said, shownMessage);
+}
 
 // ---------------------------------------------------------------- the song
 
@@ -52,12 +57,12 @@ void Session::redo() { const Song before = song(); if (history.redo()) changed(!
 // ---------------------------------------------------------------- playing
 
 bool Session::ensureSound() {
-    const juce::String trouble = card.open(player->rate(), player->mixer()); if (trouble.isNotEmpty()) { say(trouble); return false; }
+    const juce::String trouble = card.open(player->rate(), player->mixer()); if (trouble.isNotEmpty()) { sayOfCard(trouble); return false; }
     player->setCardDelay(card.delay()); lastSound = juce::Time::getMillisecondCounterHiRes(); return true;
 }
 void Session::playOrPause() {
     if (!hasSong()) return;
-    if (player->playing()) player->pause(); else if (ensureSound()) { say(card.isChecking() ? text("Checking the sound card\xe2\x80\x99s speed\xe2\x80\xa6") : juce::String()); wasChecking = card.isChecking(); player->play(); }
+    if (player->playing()) player->pause(); else if (ensureSound()) { sayOfCard(card.isChecking() ? text("Checking the sound card\xe2\x80\x99s speed\xe2\x80\xa6") : juce::String()); wasChecking = card.isChecking(); player->play(); }
     listeners.call(&Listener::soundsChanged); listeners.call(&Listener::moved);
 }
 void Session::seek(double s) { if (!hasSong()) return; player->seek(s); listeners.call(&Listener::moved); }
@@ -72,7 +77,7 @@ void Session::timerCallback() {
     if (const float p = player->mixer().takePeak(); on && p > 1.0005f && p > tooLoud * 1.02f && !player->listening().missing && !player->listening().compare) { tooLoud = p; listeners.call(&Listener::soundsChanged); }
     if (song().toFind && !hearingFor && !hearFailed && !working) hear(song().toFind);
     wasPlaying = on; if (on) lastSound = now;
-    if (wasChecking && !card.isChecking()) { wasChecking = false; if (card.isOpen()) say({}); }
+    if (wasChecking && !card.isChecking()) { wasChecking = false; if (card.isOpen()) sayOfCard({}); }
     // Sole use silences every other program, so the sound card is handed back a while after the music stops.
     if (!on && card.isOpen() && now - lastSound > 15000) card.close();
     if (const auto t = savedMessage(); t != lastSaved) { lastSaved = t; listeners.call(&Listener::songChanged); }

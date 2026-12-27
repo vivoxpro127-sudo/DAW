@@ -42,7 +42,7 @@ void Ruler::place() { if (!session.hasSong()) return; const bool zoomed = !view.
 void Ruler::paint(juce::Graphics& g) {
     if (!session.hasSong()) return; const auto& c = Colours::now(); const Song& s = session.song(); const double w = getWidth(); const float top = 20, low = 38; g.reduceClipRegion(getLocalBounds());
     // sections as bands with their names
-    const auto all = s.shownSections(); g.setFont(lettering(13, Weight::strong)); const int here = s.sectionAt(session.desk().position());
+    const auto all = s.shownSections(); g.setFont(lettering(13, Weight::strong)); const int here = lit = s.sectionAt(session.desk().position());
     for (int i = 0; i < (int) all.size(); i++) { const double a = view.xOf(s.sectionStart(i), w), b = view.xOf(s.sectionEnd(i), w); if (b < 0 || a > w || b <= a) continue; const auto r = juce::Rectangle<float>((float) a, 0, (float) (b - a - 1.5), top - 2); g.setColour(i % 2 ? c.line : c.soft); if (i == here) g.setColour(kYellow); g.fillRoundedRectangle(r, 4); g.setColour(i == here ? kInk : c.ink); const auto seen = r.withLeft(std::max(0.f, r.getX())).reduced(4, 0); g.drawText(nameThatFits(text(all[(size_t) i].name), 13, (int) seen.getWidth() + 6), seen, juce::Justification::centredLeft, false); }
     // bar numbers, as many as fit
     const auto& t = s.timing; const double barWidth = s.bar() / view.length() * w; int each = 1; while (barWidth * each < 34) each *= each == 1 ? 2 : 2; const int first = std::max(0, t.barAt(view.from()) / each * each), last = t.barAt(view.to()); g.setFont(lettering(12));
