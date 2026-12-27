@@ -73,7 +73,7 @@ Json writeOldSong(const Song& s, const std::string& id) {
     Json tracks = Json::makeList();
     for (auto& p : s.parts) {
         Json t = Json::makeObject(); t.set("name", p.name).set("role", startFor(startFor(p.role).old).id);
-        if (p.isRecording()) { t.set("audio", p.source().file); if (p.source().measured) t.set("lufs", p.source().loudness); } else t.set("sound", p.source().sound);
+        if (p.isRecording()) { t.set("audio", p.source().file); if (p.source().measured) t.set("lufs", p.source().loudness); } else t.set("sound", isOwn(p.source().sound) ? std::string(styles()[0].soundFor(p.role)) : p.source().sound);
         t.set("vol", p.volume + (p.source().ownLevel && p.source().measured ? p.source().loudness + 23 : 0)); if (p.position != 0) t.set("position", p.position); if (p.muted) t.set("mute", true);
         t.set("pump", p.pump).set("space", p.space).set("bright", p.tone); if (p.notes) t.set("notes", writeNotes(s.timing.plain() ? p.notes : makeNotes(s.evenNotes(*p.notes))));
         tracks.add(std::move(t));
@@ -96,13 +96,13 @@ static Source readSource(const Json& j) {
     return s;
 }
 
-static const char* const toFindNames[] = { "speed", "key", "sections", "lining up" };
+static const char* const toFindNames[] = { "speed", "key", "sections", "lining up", "notes" };
 Json writeProject(const Song& s) {
     Json j = Json::makeObject(); j.set("program", "Song Workbench").set("version", kProjectVersion).set("title", s.title); if (!s.builtIn.empty()) j.set("builtIn", s.builtIn);
     j.set("sampleRate", s.rate > 0 ? Json(s.rate) : Json());
     Json speeds = Json::makeList(); for (auto& t : s.timing.changes()) { Json x = Json::makeObject(); x.set("bar", t.bar + 1).set("beatsPerMinute", t.bpm).set("beatsPerBar", t.beats).set("beatUnit", t.unit); speeds.add(std::move(x)); } j.set("speed", speeds);
     j.set("firstBarStartsAt", s.timing.start()); if (s.key.known()) j.set("key", s.key.name());
-    Json guesses = Json::makeList(); if (s.guessedSpeed) guesses.add("speed"); if (s.guessedKey) guesses.add("key"); if (s.guessedSections) guesses.add("sections"); if (!guesses.list().empty()) j.set("guessed", guesses); if (s.toFind) { Json l = Json::makeList(); for (int i = 0; i < 4; i++) if (s.toFind >> i & 1) l.add(toFindNames[i]); j.set("stillToBeWorkedOut", l); }
+    Json guesses = Json::makeList(); if (s.guessedSpeed) guesses.add("speed"); if (s.guessedKey) guesses.add("key"); if (s.guessedSections) guesses.add("sections"); if (!guesses.list().empty()) j.set("guessed", guesses); if (s.toFind) { Json l = Json::makeList(); for (int i = 0; i < 5; i++) if (s.toFind >> i & 1) l.add(toFindNames[i]); j.set("stillToBeWorkedOut", l); }
     j.set("wholeSongCompressors", s.compressors).set("wholeSongVolume", s.volume).set("finalLoudness", s.finish);
     j.set("seconds", s.seconds); j.set("synthPlacement", s.placement == Placement::balanced ? "balanced" : "original");
     Json secs = Json::makeList(); for (auto& q : s.sections) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("name", q.name); secs.add(std::move(x)); } j.set("sections", secs);
@@ -113,6 +113,9 @@ Json writeProject(const Song& s) {
         Json sources = Json::makeList(); for (auto& q : p.sources) sources.add(writeSource(q)); t.set("playing", p.chosen + 1).set("sources", sources); if (!p.label.empty()) t.set("label", p.label); if (p.spare) t.set("spare", true);
         if (p.colour) { char c[12]; std::snprintf(c, sizeof c, "#%06x", (unsigned) (p.colour & 0xffffff)); t.set("colour", c); }
         if (!p.picks.empty()) { Json l = Json::makeList(); for (auto& q : p.picks) { Json x = Json::makeObject(); x.set("bar", q.bar + 1).set("playing", q.source + 1); l.add(std::move(x)); } t.set("changes", l); }
+        if (!(p.playing == Playing {})) { const auto& y = p.playing; Json x = Json::makeObject(); x.set("followsTheStem", y.follow).set("tuningInCents", y.tuning).set("attack", y.knobs.attack).set("fade", y.knobs.release).set("thickness", y.knobs.thick).set("brightness", y.knobs.bright).set("octave", y.knobs.octave); t.set("playingStyle", x); }
+        if (!(p.effects == Effects {})) { const auto& y = p.effects; Json x = Json::makeObject(); x.set("drive", y.drive).set("bass", y.low).set("middle", y.mid).set("punch", y.punch).set("width", y.width).set("echo", y.echo).set("echoTimeInSteps", y.echoSteps); t.set("effects", x); }
+        if (p.own) { Json x = Json::makeObject(), l = Json::makeList(); for (auto& o : p.own->level) { Json r = Json::makeList(); for (float v : o) r.add(Json(std::round(v * 10.) / 10)); l.add(std::move(r)); } Json y = Json::makeList(); for (float v : p.own->body) y.add(Json(std::round(v * 10.) / 10)); x.set("overtones", l).set("body", y).set("fade", p.own->release).set("copies", p.own->voices).set("detuneInCents", p.own->detune).set("width", p.own->width); t.set("ownInstrument", x); } if (!p.ownKit.empty()) t.set("ownDrumKit", p.ownKit);
         if (p.notes) t.set("notes", writeNotes(p.notes));
         parts.add(std::move(t));
     }
@@ -123,7 +126,7 @@ Song readProject(const Json& j) {
     if (j["program"].text() != "Song Workbench" || !j["parts"].isList()) throw FileError("This is not a Song Workbench project.");
     if (j["version"].number() > kProjectVersion) throw FileError("This project was made by a newer version of the program. Please update the program to open it.");
     Song s; s.title = j["title"].text(); s.builtIn = j["builtIn"].text(); s.rate = j["sampleRate"].number(); { std::vector<Tempo> c; for (auto& t : j["speed"].list()) c.push_back({ (int) within(t["bar"], 1, 1, 1e6) - 1, within(t["beatsPerMinute"], 120, 0, 1e6), (int) within(t["beatsPerBar"], 4, 0, 1000), (int) within(t["beatUnit"], 4, 0, 1000) }); s.timing = Timing(within(j["firstBarStartsAt"], 0, 0, 3600), std::move(c)); }
-    keyFrom(j["key"].text(), s.key); for (auto& g : j["guessed"].list()) { if (g.text() == "speed") s.guessedSpeed = true; if (g.text() == "key") s.guessedKey = true; if (g.text() == "sections") s.guessedSections = true; } for (auto& g : j["stillToBeWorkedOut"].list()) for (int i = 0; i < 4; i++) if (g.text() == toFindNames[i]) s.toFind |= 1 << i;
+    keyFrom(j["key"].text(), s.key); for (auto& g : j["guessed"].list()) { if (g.text() == "speed") s.guessedSpeed = true; if (g.text() == "key") s.guessedKey = true; if (g.text() == "sections") s.guessedSections = true; } for (auto& g : j["stillToBeWorkedOut"].list()) for (int i = 0; i < 5; i++) if (g.text() == toFindNames[i]) s.toFind |= 1 << i;
     s.compressors = !j.has("wholeSongCompressors") || j["wholeSongCompressors"].truthy(); s.finish = !j.has("finalLoudness") || j["finalLoudness"].truthy(); s.volume = within(j["wholeSongVolume"], 0, -60, 24); s.seconds = j["seconds"].number();
     s.placement = j["synthPlacement"].text() == "original" ? Placement::original : Placement::balanced;
     for (auto& q : j["sections"].list()) s.sections.push_back({ std::max(0, (int) q["bar"].number(1) - 1), q["name"].text() });
@@ -132,6 +135,10 @@ Song readProject(const Json& j) {
         Part p; p.id = (int) t["id"].number(); if (p.id <= 0 || s.find(p.id)) p.id = s.newId(); p.name = t["name"].text(); if (!roleFrom(t["role"].text(), p.role)) p.role = Role::synth;
         p.volume = within(t["volume"], 0, -60, 24); p.tone = within(t["tone"], 0, -1, 1); p.space = within(t["space"], 0, 0, 1); p.pump = within(t["pump"], 0, 0, 40); p.muted = t["muted"].truthy(); p.position = within(t["position"], 0, -1, 1); p.label = t["label"].text(); p.spare = t["spare"].truthy();
         if (const auto c = t["colour"].text(); c.size() == 7 && c[0] == '#' && c.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos) p.colour = 0xff000000u | (uint32_t) std::stoul(c.substr(1), nullptr, 16);
+        if (const Json& x = t["playingStyle"]; x.isObject()) { auto& y = p.playing; y.follow = within(x["followsTheStem"], 0, 0, 1); y.tuning = within(x["tuningInCents"], 0, -100, 100); y.knobs = { within(x["attack"], 0, -1, 1), within(x["fade"], 0, -1, 1), within(x["thickness"], 0, -1, 1), within(x["brightness"], 0, -1, 1), std::round(within(x["octave"], 0, -4, 4)) }; }
+        if (const Json& x = t["effects"]; x.isObject()) p.effects = { within(x["drive"], 0, 0, 1), within(x["bass"], 0, -1, 1), within(x["middle"], 0, -1, 1), within(x["punch"], 0, 0, 1), within(x["width"], 0, 0, 1), within(x["echo"], 0, 0, 1), within(x["echoTimeInSteps"], 3, .25, 32) };
+        if (const Json& x = t["ownInstrument"]; x.isObject()) { OwnTone o; for (size_t i = 0; i < o.level.size() && i < x["overtones"].list().size(); i++) for (size_t m = 0; m < o.level[i].size() && m < x["overtones"].list()[i].list().size(); m++) o.level[i][m] = (float) within(x["overtones"].list()[i].list()[m], -90, -200, 60); for (size_t i = 0; i < o.body.size() && i < x["body"].list().size(); i++) o.body[i] = (float) within(x["body"].list()[i], 0, -100, 60); o.release = within(x["fade"], .08, .001, 20); o.voices = (int) within(x["copies"], 1, 1, 9); o.detune = within(x["detuneInCents"], 0, 0, 100); o.width = within(x["width"], 0, 0, 1); p.own = std::make_shared<const OwnTone>(o); }
+        p.ownKit = t["ownDrumKit"].text(); if (p.ownKit.find_first_of("/\\:") != std::string::npos || p.ownKit == "..") throw FileError("This project points to drum sounds outside its own folder.");
         p.sources.clear(); for (auto& q : t["sources"].list()) p.sources.push_back(readSource(q)); if (p.sources.empty()) throw FileError("This project is damaged: one part has no sound.");
         p.chosen = (int) clampTo(t["playing"].number(1) - 1, 0, (double) p.sources.size() - 1);
         for (auto& q : t["changes"].list()) if (const int k = (int) within(q["playing"], 0, 0, 1000) - 1; k >= 0 && k < (int) p.sources.size()) p.picks.push_back({ (int) within(q["bar"], 1, 1, 1e6) - 1, k });

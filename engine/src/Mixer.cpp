@@ -4,9 +4,10 @@ namespace wb {
 
 struct Mixer::Clip { Takes takes; int64_t length = 0; };           // length: for one note that is previewed
 struct Mixer::Strip {
-    Strip(int i, Kind k, Rate r) : id(i), kind(k), gain(r), share(r) { if (k == Kind::part) { chain.push_back(makeTone(r)); chain.push_back(makePumpDip(r)); chain.push_back(makePosition(r)); } }
+    Strip(int i, Kind k, Rate r) : id(i), kind(k), gain(r), share(r) { if (k == Kind::part) for (auto make : { makeTone, makePumpDip, makePosition, makeDrive, makeBalance, makePunch, makeWidth, makeRepeats }) effects.push_back(make(r)); if (k == Kind::part) for (int i : { drive, balance, tone, punch, width, repeats, pump, position }) chain.push_back(effects[(size_t) i].get()); }
+    enum { tone, pump, position, drive, balance, punch, width, repeats };
     const int id; const Kind kind;
-    std::vector<std::unique_ptr<Block>> chain;          // later stages let the owner add to and reorder this
+    std::vector<std::unique_ptr<Block>> effects; std::vector<Block*> chain;         // chain: the order in which the sound passes them
     std::atomic<float> gainTarget { 0 }, shareTarget { 0 }; std::atomic<bool> jump { true };
     Glide gain, share; Swap<const Clip> clip;
 };
@@ -64,12 +65,13 @@ void Mixer::setStrip(int id, const StripSettings& s, bool jump) {
     const auto f = known.find(id); if (f == known.end()) return;
     Strip& t = *f->second;
     t.gainTarget = s.heard ? (float) decibels(s.volume) * (s.upsideDown ? -1.f : 1.f) : 0.f; t.shareTarget = (float) (s.space * 1.2); if (jump) t.jump = true;
-    if (t.kind == Kind::part) { t.chain[0]->set(0, s.tone, jump); t.chain[1]->set(0, s.pump, jump); t.chain[2]->set(0, s.position, jump); }
+    if (t.kind != Kind::part) return; const auto set = [&](int which, int control, double v) { t.effects[(size_t) which]->set(control, v, jump); };
+    set(Strip::tone, 0, s.tone); set(Strip::pump, 0, s.pump); set(Strip::position, 0, s.position); set(Strip::drive, 0, s.drive); set(Strip::balance, 0, s.low); set(Strip::balance, 1, s.mid); set(Strip::punch, 0, s.punch); set(Strip::width, 0, s.width); set(Strip::repeats, 1, s.echoSeconds); set(Strip::repeats, 0, s.echo);
 }
 
 void Mixer::setTakes(int id, Takes t) {
     const auto f = known.find(id); if (f == known.end()) return; std::erase_if(t, [](auto& x) { return !x.audio; });
-    if (f->second->kind == Kind::part && !t.empty()) f->second->chain[2]->set(1, std::all_of(t.begin(), t.end(), [](auto& x) { return x.audio->oneChannel(); }));
+    if (f->second->kind == Kind::part && !t.empty()) f->second->effects[Strip::position]->set(1, std::all_of(t.begin(), t.end(), [](auto& x) { return x.audio->oneChannel(); }));
     Command c; c.kind = Command::setClip; c.id = id; c.thing = t.empty() ? nullptr : new Clip { std::move(t) }; send(c);
 }
 void Mixer::setWhole(bool on, double volume, bool jump) { Command c; c.kind = Command::whole; c.on = on; c.value = decibels(volume); c.a = jump; send(c); }

@@ -1,5 +1,6 @@
 // Everything the screen works with: the open song, its history, its sound and its files. Lives on the screen thread.
 #pragma once
+#include "Convert.h"
 #include "Desk.h"
 #include "Ear.h"
 #include "Export.h"
@@ -59,6 +60,10 @@ public:
     int findingsNumber() const { return timesFound; }           // another one for every new check
     bool findingsFit() const { return found && foundFor == stemsNow(); }       // false once the stems have changed since
 
+    // ---- turning stems into notes and instruments, in the background too. Newly dropped stems start by themselves ----
+    bool canMakeInstruments() const; void makeInstruments(); void stopMaking();
+    const juce::String& making() const { return makingNow; }    // what is being done, empty for nothing
+
     // ---- opening and keeping ----
     std::vector<wb::Library::Entry> songs() const { return library.songs(); }
     const wb::fs::path& currentFolder() const { return folder; }
@@ -95,12 +100,12 @@ private:
     bool ensureSound();
     void inBackground(std::function<void()> work);               // one job at a time, off the screen thread
     void onScreen(std::function<void()>);
-    void added(const wb::Added&, const wb::fs::path& at, const Done&); void stopHearing(); void heardAll(const wb::Findings&);
+    void make(); void added(const wb::Added&, const wb::fs::path& at, const Done&); void stopHearing(); void heardAll(const wb::Findings&);
     std::vector<wb::Source> stemsNow() const;
 
     juce::File settingsFile; juce::DynamicObject::Ptr settings { new juce::DynamicObject };
     wb::Library library; wb::Saver saver { library }; wb::Studio studio; SoundOutput card; std::unique_ptr<wb::Desk> player; wb::History history; wb::fs::path folder;
     std::thread worker; bool working = false; std::shared_ptr<wb::BuildControl> job; std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>>(true) };
     std::thread ear; std::shared_ptr<wb::BuildControl> earControl; int hearingFor = 0; bool hearFailed = false; std::optional<wb::Findings> found; std::vector<wb::Source> foundFor; int timesFound = 0; float tooLoud = 0;
-    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false, ofCard = false; juce::String lastSaved, shownMessage, underneath, arrival;       // arrival: what was told when files came in
+    uint64_t seen = 0; double lastSound = 0; bool wasPlaying = false, wasChecking = false, ofCard = false; bool settling = false; juce::String lastSaved, shownMessage, underneath, makingNow, arrival;       // arrival: what was told when files came in
 };

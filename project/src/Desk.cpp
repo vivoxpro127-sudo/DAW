@@ -4,25 +4,25 @@ namespace wb {
 
 // ---------------------------------------------------------------- Gauge
 
-double Gauge::measure(const MixPlan& plan, bool onlyBand, BuildControl* control) {
+double Gauge::measure(const MixPlan& plan, bool onlyBand, BuildControl* control, double* peak) {
     if (plan.parts.empty()) return -70;
-    const Rendered r = renderMix(plan, onlyBand ? kWholeBus : -1, control);
+    const Rendered r = renderMix(plan, onlyBand ? kWholeBus : -1, control); if (peak) *peak = r.peak;
     return loudness(r.left.data(), r.right.data(), (int) r.left.size(), plan.rate);
 }
 Gauge::Gauge() : thread([this] { work(); }) {}
 Gauge::~Gauge() { { std::lock_guard g(lock); closing = true; for (auto& q : questions) if (q.control) q.control->cancelled = true; } wake.notify_all(); thread.join(); }
-void Gauge::ask(MixPlan plan, bool onlyBand, uint64_t number) {
-    { std::lock_guard g(lock); auto& q = questions[onlyBand]; if (q.control) q.control->cancelled = true; q.plan = std::move(plan); q.number = number; q.asked = true; q.answer = {}; q.control = std::make_shared<BuildControl>(); }
+void Gauge::ask(MixPlan plan, int kind, uint64_t number) {
+    { std::lock_guard g(lock); auto& q = questions[kind]; if (q.control) q.control->cancelled = true; q.plan = std::move(plan); q.number = number; q.asked = true; q.answer = {}; q.control = std::make_shared<BuildControl>(); }
     wake.notify_all();
 }
-Gauge::Answer Gauge::take(bool onlyBand) { std::lock_guard g(lock); auto a = questions[onlyBand].answer; questions[onlyBand].answer = {}; return a; }
+Gauge::Answer Gauge::take(int kind) { std::lock_guard g(lock); auto a = questions[kind].answer; questions[kind].answer = {}; return a; }
 void Gauge::work() {
     std::unique_lock g(lock);
     while (!closing) {
-        const int k = questions[1].asked ? 1 : questions[0].asked ? 0 : -1; if (k < 0) { wake.wait(g); continue; }
+        const int k = questions[1].asked ? 1 : questions[2].asked ? 2 : questions[0].asked ? 0 : -1; if (k < 0) { wake.wait(g); continue; }
         auto& q = questions[k]; q.asked = false; const MixPlan plan = std::move(q.plan); q.plan = {}; const auto control = q.control; const uint64_t number = q.number;
-        g.unlock(); double l = -70; bool ok = true; try { l = measure(plan, k == 1, control.get()); } catch (const std::exception&) { ok = false; } catch (const BuildCancelled&) { ok = false; }
-        g.lock(); if (ok && !control->cancelled) q.answer = { true, number, l };
+        g.unlock(); double l = -70, peak = 0; bool ok = true; try { l = measure(plan, k == band, control.get(), &peak); } catch (const std::exception&) { ok = false; } catch (const BuildCancelled&) { ok = false; }
+        g.lock(); if (ok && !control->cancelled) q.answer = { true, number, l, peak };
     }
 }
 
@@ -33,7 +33,7 @@ static constexpr int kClickStrip = -1;
 Desk::Desk(Studio& s) : studio(s), sound(std::make_unique<Mixer>(Rate {})) {}
 Desk::~Desk() { if (mixerWillChange) mixerWillChange(); }
 
-void Desk::open(const Song& s, const fs::path& f) {
+void Desk::open(const Song& s, const fs::path& f) { peakAsked = false; peakFound = 0;
     const double before = rate();
     if (sound->playing()) { sound->stop(); std::this_thread::sleep_for(std::chrono::milliseconds(40)); }      // let the short fade finish
     for (auto& [id, slot] : slots) sound->removeStrip(id);
@@ -43,7 +43,7 @@ void Desk::open(const Song& s, const fs::path& f) {
 }
 
 void Desk::update(const Song& s) {
-    if (s.soundRate().perSecond != rate()) { const Listening l = listen; const double at = position(); open(s, folder); listen = l; listen.compare = listen.missing = false; rest = std::min(at, song.seconds); refresh(true); return; }
+    if (s.soundRate().perSecond != rate()) { const Listening l = listen; const double at = position(); open(s, folder); listen = l; listen.compare = listen.missing = listen.stems = false; rest = std::min(at, song.seconds); refresh(true); return; }
     song = s; if (listen.solo && !song.find(listen.solo)) listen.solo = 0; if (!song.hasOriginal) listen.compare = listen.missing = false;
     refresh();
 }
@@ -55,8 +55,10 @@ void Desk::refresh(bool jump, bool mixChanged) {
     if (!song.hasOriginal && slots.count(0)) { sound->removeStrip(0); slots.erase(0); }
     for (auto& p : song.parts) {
         const bool fresh = !slots.count(p.id); auto& s = slots[p.id]; if (fresh) sound->addStrip(p.id);
-        s.on = needed(p); s.part = listen.missing ? asStem(p) : p; if (s.on || fresh) { s.recipes.clear(); for (int k : s.part.used()) s.recipes[k] = recipeOf(song, s.part, k, folder); } if (s.on) for (auto& [k, r] : s.recipes) wanted.push_back(r);
-        sound->setStrip(p.id, stripFor(song, s.part, listen), jump || fresh);
+        s.on = needed(p); s.part = listen.missing ? asStem(p) : listen.stems ? asBareStem(p) : p; if (s.on || fresh) { s.recipes.clear(); for (int k : s.part.used()) s.recipes[k] = recipeOf(song, s.part, k, folder); } if (s.on) for (auto& [k, r] : s.recipes) wanted.push_back(r);
+        // what plays until the new sound is ready keeps the loudness it has now
+        if (const double m = s.part.source().match(); !fresh && m != s.match && !s.state.takes.empty()) { for (auto* v : { &s.playing, &s.state.takes }) for (auto& t : *v) t.gain *= (float) decibels(s.match - m); sound->setTakes(p.id, s.playing); }
+        s.match = s.part.source().match(); sound->setStrip(p.id, stripFor(song, s.part, listen), jump || fresh);
     }
     // the part being listened to comes first
     std::stable_sort(wanted.begin(), wanted.end(), [&](auto& a, auto& b) { const auto first = [&](auto& r) { if (!listen.solo || !slots.count(listen.solo)) return false; for (auto& [k, q] : slots[listen.solo].recipes) if (q == r) return true; return false; }; return first(a) > first(b); });
@@ -94,17 +96,19 @@ void Desk::tick() {
 }
 
 void Desk::askGauge() {
-    if (const auto a = gauge.take(true); a.ready) { bandLoudness = a.loudness; bandKnown = a.loudness > -69; refresh(false, false); }
-    if (const auto a = gauge.take(false); a.ready) { knownFinished = a.number; finishedLoudness = a.loudness; finishedKnown = a.loudness > -69; sound->setFinalLevel(listen.asFinished && finishedKnown, decibels(kFinishedLoudness - finishedLoudness)); changeCount++; }
-    const bool band = originalAsked && song.hasOriginal && song.matchOriginal && askedBand != mixVersion, finished = listen.asFinished && askedFinished != mixVersion;
-    if ((!band && !finished) || waiting() || listen.missing || std::chrono::steady_clock::now() - lastChange < std::chrono::milliseconds(400)) return;
+    if (const auto a = gauge.take(Gauge::band); a.ready) { bandLoudness = a.loudness; bandKnown = a.loudness > -69; refresh(false, false); }
+    if (const auto a = gauge.take(Gauge::finished); a.ready) { knownFinished = a.number; finishedLoudness = a.loudness; finishedKnown = a.loudness > -69; sound->setFinalLevel(listen.asFinished && finishedKnown, decibels(kFinishedLoudness - finishedLoudness)); changeCount++; }
+    if (const auto a = gauge.take(Gauge::height); a.ready && peakAsked && a.number == mixVersion) { peakAsked = false; peakFound = std::max(1e-6, a.peak); }
+    const bool height = peakAsked && askedPeak != mixVersion, band = originalAsked && song.hasOriginal && song.matchOriginal && askedBand != mixVersion, finished = listen.asFinished && askedFinished != mixVersion;
+    if ((!band && !finished && !height) || waiting() || listen.missing || listen.stems || std::chrono::steady_clock::now() - lastChange < std::chrono::milliseconds(400)) return;
     const auto plan = [&](bool onlyBand) {
         MixPlan m; m.rate = song.soundRate(); m.seconds = song.seconds; m.pump = std::make_shared<Pump>(pumpNotes(song), song.bpm(), song.soundRate()); m.compressors = song.compressors; m.volume = song.volume;
-        for (auto& p : song.parts) if (!p.muted && !(onlyBand && !song.originalIsWhole && p.isVoice()) && !slots[p.id].playing.empty()) m.parts.push_back({ slots[p.id].playing, plainStrip(p, true) });
+        for (auto& p : song.parts) if (!p.muted && !(onlyBand && !song.originalIsWhole && p.isVoice()) && !slots[p.id].playing.empty()) m.parts.push_back({ slots[p.id].playing, withEcho(song, plainStrip(p, true), p) });
         return m;
     };
-    if (band) { askedBand = mixVersion; gauge.ask(plan(true), true, mixVersion); }
-    if (finished) { askedFinished = mixVersion; gauge.ask(plan(false), false, mixVersion); }
+    if (band) { askedBand = mixVersion; gauge.ask(plan(true), Gauge::band, mixVersion); }
+    if (finished) { askedFinished = mixVersion; gauge.ask(plan(false), Gauge::finished, mixVersion); }
+    if (height) { askedPeak = mixVersion; gauge.ask(plan(false), Gauge::height, mixVersion); }
 }
 
 double Desk::position() const { return sound->playing() ? clampTo((double) sound->positionHeard(cardDelay) / rate(), 0, song.seconds) : rest; }
@@ -124,14 +128,16 @@ void Desk::placeRepeat() {
 }
 
 void Desk::setSolo(int part) { listen.solo = part; refresh(false, false); }
-void Desk::setCompare(bool on) { listen.compare = on && song.hasOriginal; listen.missing = false; refresh(false, false); }
-void Desk::setMissing(bool on) { listen.missing = on && song.hasOriginal && song.originalIsWhole; listen.compare = false; refresh(false, false); }
+void Desk::setStems(bool on) { listen.stems = on; listen.compare = listen.missing = false; refresh(false, false); }
+void Desk::setCompare(bool on) { listen.compare = on && song.hasOriginal; listen.missing = listen.stems = false; refresh(false, false); }
+void Desk::setMissing(bool on) { listen.missing = on && song.hasOriginal && song.originalIsWhole; listen.compare = listen.stems = false; refresh(false, false); }
 void Desk::setClick(bool on) { click = on; placeClick(); changeCount++; }
 void Desk::setAsFinished(bool on) { listen.asFinished = on; refresh(false, false); }
 
 void Desk::previewNote(const Part& p, const Note& n) {
     if (sound->playing()) return;
-    PartRequest q; q.sound = standIn(p); q.bpm = song.bpm(); q.seconds = 1.4; q.rate = song.soundRate(); q.placement = song.placement;
+    PartRequest q; q.sound = standIn(p); q.bpm = song.bpm(); q.seconds = 1.4; q.rate = song.soundRate(); q.placement = song.placement; q.knobs = p.playing.knobs; q.tuning = p.playing.tuning; q.tone = p.own;
+    if (q.sound == kOwnKit) { if (kitName != p.ownKit || !kit) try { kit = std::make_shared<const OwnKit>(Studio::readKit(folder / "Instruments" / pathFrom(p.ownKit), rate())); kitName = p.ownKit; } catch (const std::exception&) { q.sound = "drums-house"; } q.kit = kit; }
     q.notes = std::make_shared<std::vector<Note>>(std::vector<Note> { { 0, p.isDrums() ? 1 : std::min(6., n.length), n.pitch, n.strength, {}, 0 } });
     sound->preview(buildPart(q));
 }

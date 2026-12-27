@@ -54,6 +54,8 @@ std::unique_ptr<Block> makeTone(Rate);
 std::unique_ptr<Block> makePumpDip(Rate);
 // Left to right. Control 0: -1 to 1. Control 1: whether the sound has one channel.
 std::unique_ptr<Block> makePosition(Rate);
+// The effects of a part, all off at 0. Bass and middle: -1 to 1 each. Drive, punch and width: 0 to 1. Echo: 0 to 1, and the seconds between echoes.
+std::unique_ptr<Block> makeBalance(Rate); std::unique_ptr<Block> makeDrive(Rate); std::unique_ptr<Block> makePunch(Rate); std::unique_ptr<Block> makeWidth(Rate); std::unique_ptr<Block> makeRepeats(Rate);
 // Compressor: follows the method used by the Chrome browser, including the delay and boost it adds.
 // Controls: threshold dB, ratio, knee dB, attack s, release s.
 std::unique_ptr<Block> makeCompressor(Rate, double threshold, double ratio, double knee, double attack, double release);

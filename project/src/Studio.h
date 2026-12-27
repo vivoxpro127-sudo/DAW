@@ -17,6 +17,8 @@ struct AudioRecipe {
     std::string sound; Notes notes; Timing timing; double seconds = 0; Placement placement = Placement::balanced;    // a built part
     fs::path file; std::string fingerprint;                                                                    // or a recording
     double rate = 0;
+    Playing playing; std::shared_ptr<const OwnTone> own; fs::path kit;                                         // how a built part is played, and its own instrument or kit
+    fs::path stem; std::string stemPrint; int64_t stemShift = 0;                                               // the stem it follows
     bool operator==(const AudioRecipe&) const = default;
     bool isRecording() const { return !file.empty(); }
 };
@@ -38,6 +40,7 @@ public:
     void tryAgain(const AudioRecipe&);
 
     static Audio make(const AudioRecipe&, BuildControl* = nullptr, std::string* note = nullptr);     // on this thread; throws
+    static OwnKit readKit(const fs::path& folder, double rate); static void writeKit(const fs::path& folder, const OwnKit&, double rate);      // one WAV file for each hit
 
 private:
     struct Job { AudioRecipe recipe; BuildControl control; Audio audio; std::string trouble, note; bool wanted = true, running = false, done = false; uint64_t used = 0; int waiting = 0; };

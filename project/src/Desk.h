@@ -11,14 +11,15 @@ namespace wb {
 class Gauge {
 public:
     Gauge(); ~Gauge();
-    void ask(MixPlan, bool onlyBand, uint64_t number);              // replaces any earlier question of the same kind
-    struct Answer { bool ready = false; uint64_t number = 0; double loudness = -70; };
-    Answer take(bool onlyBand);
-    static double measure(const MixPlan&, bool onlyBand, BuildControl* = nullptr);
+    enum Kind { finished, band, height };
+    void ask(MixPlan, int kind, uint64_t number);                   // replaces any earlier question of the same kind
+    struct Answer { bool ready = false; uint64_t number = 0; double loudness = -70, peak = 0; };
+    Answer take(int kind);
+    static double measure(const MixPlan&, bool onlyBand, BuildControl* = nullptr, double* peak = nullptr);
 private:
     struct Question { MixPlan plan; uint64_t number = 0; bool asked = false; std::shared_ptr<BuildControl> control; Answer answer; };
     void work();
-    std::mutex lock; std::condition_variable wake; Question questions[2]; bool closing = false; std::thread thread;
+    std::mutex lock; std::condition_variable wake; Question questions[3]; bool closing = false; std::thread thread;
 };
 
 class Desk {
@@ -43,7 +44,9 @@ public:
     void setCardDelay(int samples) { cardDelay = samples; }
 
     const Listening& listening() const { return listen; }
-    void setSolo(int part); void setCompare(bool); void setMissing(bool); void setAsFinished(bool);        // missing: only what the original has and the stems have not
+    void setSolo(int part); void setStems(bool); void setCompare(bool); void setMissing(bool); void setAsFinished(bool);        // missing: only what the original has and the stems have not
+    void askPeak() { peakAsked = true; askedPeak = 0; }             // how high the whole song reaches, measured once every sound is built
+    double takePeak() { const double p = peakFound; peakFound = 0; return p; }          // 0 while it is not known
     void setClick(bool); bool clicking() const { return click; }                 // a click on every beat, never saved
     bool repeating() const { return repeat; }
     void setRepeat(bool);
@@ -66,11 +69,11 @@ private:
     int64_t samples(double s) const { return (int64_t) roundHalfUp(s * rate()); }
 
     Studio& studio; Gauge gauge; std::unique_ptr<Mixer> sound;
-    Song song; fs::path folder; Listening listen; bool repeat = false, originalAsked = false;
+    Song song; fs::path folder; Listening listen; bool repeat = false, originalAsked = false, peakAsked = false; double peakFound = 0; uint64_t askedPeak = 0;
     double rest = 0; int cardDelay = 0, endings = 0, repeatSection = 0;
-    struct Slot { std::map<int, AudioRecipe> recipes; Part part; Takes playing; PartState state; bool on = false; };      // recipes: one for each version in use
+    struct Slot { std::map<int, AudioRecipe> recipes; Part part; Takes playing; PartState state; bool on = false; double match = 0; };      // recipes: one for each version in use
     std::map<int, Slot> slots; std::vector<Notes> pumpFrom; Timing pumpTiming, clickTiming; bool click = false; double clickSeconds = -1;
-    uint64_t changeCount = 0;
+    uint64_t changeCount = 0; std::shared_ptr<const OwnKit> kit; std::string kitName;      // the drums last tried in the note editor
     double bandLoudness = 0, finishedLoudness = 0; bool bandKnown = false, finishedKnown = false;
     uint64_t mixVersion = 1, askedBand = 0, askedFinished = 0, knownFinished = 0; std::chrono::steady_clock::time_point lastChange;
 };

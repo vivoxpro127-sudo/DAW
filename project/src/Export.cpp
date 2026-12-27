@@ -35,7 +35,7 @@ SaveReport saveFiles(const Song& song, const fs::path& folder, Studio& studio, c
             std::map<int, Audio> ready; std::string trouble;
             for (int k : p.used()) { const auto s = studio.waitFor(recipeOf(song, p, k, folder), control); if (!s.audio) trouble = s.trouble; if (!s.note.empty()) report.warnings.push_back(p.name + ": " + s.note); ready[k] = s.audio; }
             if (!trouble.empty()) { report.warnings.push_back("\xe2\x80\x9c" + p.name + "\xe2\x80\x9d is not in the saved files. " + trouble); continue; }
-            plan.parts.push_back({ takesFor(song, p, [&](int k) { return ready[k]; }), plainStrip(p, true) }); parts.push_back(&p);
+            plan.parts.push_back({ takesFor(song, p, [&](int k) { return ready[k]; }), withEcho(song, plainStrip(p, true), p) }); parts.push_back(&p);
         }
         // nothing rings on after the end of untouched stems, so the saved song is exactly as long as they are
         if (!song.compressors && std::none_of(parts.begin(), parts.end(), [](auto* p) { return p->space > 0; })) plan.tail = 0;
@@ -96,7 +96,7 @@ std::string sourceReport(const Song& song, const SaveChoices& c, const std::vect
     line("Whole song: " + std::string(song.compressors ? "with" : "without") + " the whole-song compressors, volume " + dB(song.volume)); if (c.mix) line("Final loudness step: " + std::string(c.finish ? "yes, to " + oneDecimal(kFinishedLoudness) + " LUFS with peaks below -1 dB" : "no, saved exactly as it plays"));
     line(""); line("Parts and where their sound comes from"); line("");
     const auto source = [&](const Source& q) {
-        std::string s = q.kind == Source::Kind::recording ? (q.ownLevel ? "stem" : "recording") + std::string(" \"") + q.file + "\"" : "built-in sound \"" + std::string(recipeFor(q.sound).name) + "\", made by the program";
+        std::string s = q.kind == Source::Kind::recording ? (q.ownLevel ? "stem" : "recording") + std::string(" \"") + q.file + "\"" : q.sound == kOwnKit ? std::string("drum kit made from the stem's own hits") : q.sound == kOwnTone ? std::string("instrument worked out from the stem") : "built-in sound \"" + std::string(recipeFor(q.sound).name) + "\", made by the program";
         if (q.kind == Source::Kind::recording && !q.ownLevel && q.measured) s += ", its loudness matched by " + dB(q.match()); if (q.shift) s += ", moved " + thousands((double) std::abs(q.shift)) + " samples " + (q.shift > 0 ? "later" : "earlier"); return s;
     };
     for (auto& p : song.parts) {
@@ -114,14 +114,15 @@ std::string sourceReport(const Song& song, const SaveChoices& c, const std::vect
 void packProject(const Song& song, const fs::path& folder, const fs::path& to, BuildControl* control) {
     fs::path final = to; if (lower(textFrom(final.extension())) != ".zip") final += ".zip"; fs::path half = final; half += ".part"; std::error_code e;
     std::set<std::string> files; const auto need = [&](const Source& q) { if (q.kind == Source::Kind::recording && !q.fingerprint.empty()) files.insert(q.file); };
-    for (auto& p : song.parts) for (auto& q : p.sources) need(q); if (song.hasOriginal) need(song.original);
+    for (auto& p : song.parts) for (auto& q : p.sources) need(q); if (song.hasOriginal) need(song.original); std::set<std::string> all; for (auto& f : files) all.insert("Originals/" + f);
+    for (auto& p : song.parts) if (!p.ownKit.empty()) for (auto i = fs::directory_iterator(folder / "Instruments" / pathFrom(p.ownKit), e); i != fs::directory_iterator(); i.increment(e)) if (i->is_regular_file()) all.insert("Instruments/" + p.ownKit + "/" + textFrom(i->path().filename()));
     try {
         ZipWriter zip(half); const std::string name = cleanName(song.title); zip.add(name + "/project.json", writeProject(song).write(1)); size_t done = 0; std::vector<char> room(1 << 20);
-        for (auto& f : files) {
-            const fs::path p = folder / "Originals" / pathFrom(f); std::ifstream in(p, std::ios::binary); if (!in) throw FileError("\xe2\x80\x9c" + f + "\xe2\x80\x9d is missing from the project, so it was not packed.");
-            const auto size = (uint64_t) fs::file_size(p); zip.begin(name + "/Originals/" + f, size); uint64_t left = size;
+        for (auto& f : all) {
+            const fs::path p = folder / pathFrom(f); std::ifstream in(p, std::ios::binary); if (!in) throw FileError("\xe2\x80\x9c" + f + "\xe2\x80\x9d is missing from the project, so it was not packed.");
+            const auto size = (uint64_t) fs::file_size(p); zip.begin(name + "/" + f, size); uint64_t left = size;
             while (left) { if (control && control->cancelled) throw BuildCancelled(); const auto n = (std::streamsize) std::min<uint64_t>(left, room.size()); in.read(room.data(), n); if (in.gcount() != n) throw FileError("\xe2\x80\x9c" + f + "\xe2\x80\x9d could not be read."); zip.write(room.data(), (size_t) n); left -= (uint64_t) n; }
-            zip.end(); done++; if (control) control->percent = (int) (100 * done / files.size());
+            zip.end(); done++; if (control) control->percent = (int) (100 * done / all.size());
         }
         zip.finish();
     } catch (...) { fs::remove(half, e); throw; }

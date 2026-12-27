@@ -23,14 +23,18 @@ Part asStem(Part p) {
     return p;
 }
 
+Part asBareStem(Part p) { if (p.stem() < 0) return p; p = asStem(std::move(p)); p.effects = {}; p.space = p.tone = p.pump = p.position = 0; return p; }
+
 StripSettings plainStrip(const Part& p, bool on) {
     StripSettings s; s.volume = p.volume; s.tone = p.tone; s.space = p.space; s.pump = p.pump; s.position = p.position; s.heard = on;
+    const auto& e = p.effects; s.drive = e.drive; s.low = e.low; s.mid = e.mid; s.punch = e.punch; s.width = e.width; s.echo = e.echo;
     s.volume += p.source().match(); return s;
 }
 StripSettings stripFor(const Song& s, const Part& p, const Listening& l) {
     if (l.missing && s.hasOriginal) { StripSettings t; t.heard = heard(s, p, l); t.upsideDown = true; return t; }
-    return plainStrip(p, heard(s, p, l));
+    return withEcho(s, plainStrip(p, heard(s, p, l)), p);
 }
+StripSettings withEcho(const Song& s, StripSettings t, const Part& p) { t.echoSeconds = clampTo(p.effects.echoSteps * s.step(), .02, 2); return t; }
 
 Takes takesFor(const Song& s, const Part& p, const std::function<std::shared_ptr<const PartAudio>(int)>& audio) {
     const auto take = [&](int k) { const auto& q = p.sources[(size_t) k]; Take t; t.audio = audio(k); t.shift = q.shift; t.gain = k == p.chosen ? 1 : (float) decibels(q.match() - p.source().match()); return t; };

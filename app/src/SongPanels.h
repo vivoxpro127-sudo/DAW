@@ -43,5 +43,5 @@ public:
 private:
     void layOut(Flow&) override; void rebuild();
     struct Row { std::unique_ptr<Words> words; std::vector<std::unique_ptr<Press>> buttons; };
-    Words summary, status; std::vector<Row> rows; Press choose { "Choose the original mix" }, missing { "Hear what is missing" }, add { "Add what is missing as a part" }, again { "Check again" }; std::unique_ptr<juce::FileChooser> chooser; int built = -2, builtFor = -1; bool fits = false;
+    Words summary, status; std::vector<Row> rows; Press choose { "Choose the original mix" }, missing { "Hear what is missing" }, add { "Add what is missing as a part" }, again { "Check again" }; std::unique_ptr<juce::FileChooser> chooser; int built = -2, builtFor = -1; bool fits = false, hadOriginal = false, wanted = false;
 };

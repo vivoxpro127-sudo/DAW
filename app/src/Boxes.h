@@ -39,7 +39,7 @@ public:
     bool mayClose() const override { return !busy; } juce::Component* first() override { return &files; }
     bool isInterestedInFileDrag(const juce::StringArray&) override { return !busy; } void filesDropped(const juce::StringArray& f, int, int) override { look(f); }
 private:
-    void layOut(Stack&) override; int widest() const override { return 700; } void choose(bool folder); void list(); void go(bool here); void working(bool); void tell(const juce::String&, bool trouble);
+    void layOut(Stack&) override; int widest() const override { return 700; } void choose(bool folder); void list(); bool clear() const; void goWhenFree(); void go(bool here); void working(bool); void tell(const juce::String&, bool trouble);
     struct Item { size_t index; std::unique_ptr<Words> name; std::unique_ptr<juce::ComboBox> what; };
     Session& session; Words about, nameLabel, status, foundLabel; juce::TextEditor name; Press files { "Choose files" }, folder { "Choose a folder" }, cancel { "Cancel" }, add { "Add to this song" }, open { "Make a new song" }; std::vector<Item> items; juce::StringArray chosen; std::shared_ptr<wb::Delivery> found; bool busy = false, addFirst = false; std::unique_ptr<juce::FileChooser> chooser;
 };

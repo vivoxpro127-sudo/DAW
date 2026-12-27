@@ -1,17 +1,44 @@
 #include "Studio.h"
 #include "Fingerprint.h"
+#include "WavFile.h"
 
 namespace wb {
 
 AudioRecipe recipeOf(const Song& s, const Part& p, int source, const fs::path& folder) {
     AudioRecipe r; r.rate = s.soundRate().perSecond; const Source& q = p.sources[(size_t) source];
     if (q.kind == Source::Kind::recording) { r.file = Library::recording(folder, q); r.fingerprint = q.fingerprint; return r; }
-    static const Notes none = makeNotes({}); r.sound = q.sound; r.notes = p.notes ? p.notes : none; r.timing = s.timing; r.seconds = s.seconds; r.placement = s.placement; return r;
+    static const Notes none = makeNotes({}); r.sound = q.sound; r.notes = p.notes ? p.notes : none; r.timing = s.timing; r.seconds = s.seconds; r.placement = s.placement; r.playing = p.playing;
+    if (q.sound == kOwnTone) r.own = p.own; if (q.sound == kOwnKit && !p.ownKit.empty()) r.kit = folder / "Instruments" / pathFrom(p.ownKit);
+    if (const int k = p.stem(); k >= 0 && p.playing.follow > 0) { const auto& x = p.sources[(size_t) k]; r.stem = Library::recording(folder, x); r.stemPrint = x.fingerprint; r.stemShift = x.shift; } return r;
 }
 AudioRecipe recipeOfOriginal(const Song& s, const fs::path& folder) { AudioRecipe r; r.rate = s.soundRate().perSecond; r.file = Library::recording(folder, s.original); r.fingerprint = s.original.fingerprint; return r; }
 
+// The course of a stem takes a moment to work out, and every change of its part needs it again, so the last few are kept.
+static std::shared_ptr<const Course> courseFor(const AudioRecipe& r, BuildControl* control) {
+    struct Kept { std::string print; int64_t shift; double seconds; std::shared_ptr<const Course> course; }; static std::mutex lock; static std::deque<Kept> kept;
+    { const std::lock_guard g(lock); for (auto& k : kept) if (k.print == r.stemPrint && k.shift == r.stemShift && k.seconds == r.seconds) return k.course; }
+    const WavInfo i = readRecordingInfo(r.stem); if (i.rate != r.rate) return nullptr; const auto a = readRecording(r.stem, control); auto c = std::make_shared<const Course>(courseOf(*a, r.stemShift, r.seconds, control));
+    const std::lock_guard g(lock); kept.push_back({ r.stemPrint, r.stemShift, r.seconds, c }); if (kept.size() > 24) kept.pop_front(); return c;
+}
+
+static const std::vector<std::pair<Drum, std::string>>& drumFiles() { static const std::vector<std::pair<Drum, std::string>> all { { Drum::kick, "Kick" }, { Drum::snare, "Snare" }, { Drum::clap, "Clap" }, { Drum::rim, "Rim" }, { Drum::hat, "Hi-hat" }, { Drum::openHat, "Open hi-hat" }, { Drum::crash, "Crash" }, { Drum::ride, "Ride" }, { Drum::shaker, "Shaker" }, { Drum::tom, "Tom" } }; return all; }
+void Studio::writeKit(const fs::path& folder, const OwnKit& kit, double rate) {
+    fs::create_directories(folder); for (auto& [d, name] : drumFiles()) if (const auto f = kit.shots.find(d); f != kit.shots.end()) for (size_t i = 0; i < f->second.size(); i++) { const auto& x = f->second[i]; WavWriter w(folder / pathFrom(name + (i ? " " + std::to_string(i + 1) : "") + ".wav"), rate, Depth::bits32, (int64_t) x.left.size()); w.write(x.left.data(), x.right.data(), (int) x.left.size()); w.close(); }
+}
+OwnKit Studio::readKit(const fs::path& folder, double rate) {
+    OwnKit kit; std::error_code e; for (auto& [d, name] : drumFiles()) for (int i = 1; i <= 8; i++) {
+        const fs::path f = folder / pathFrom(name + (i > 1 ? " " + std::to_string(i) : "") + ".wav"); if (!fs::exists(f, e)) break; const auto a = readWav(f); if (a.info.rate != rate) throw FileError("The drum \xe2\x80\x9c" + textFrom(f.filename()) + "\xe2\x80\x9d has " + thousands(a.info.rate) + " samples a second, but the project runs at " + thousands(rate) + ".");
+        if (!a.channels.empty()) kit.shots[d].push_back({ a.channels.front(), a.channels.back() });
+    }
+    if (kit.shots.empty()) throw FileError("The drum sounds made from the stem are missing from the project folder."); return kit;
+}
+
 Audio Studio::make(const AudioRecipe& r, BuildControl* control, std::string* note) {
-    if (!r.isRecording()) { PartRequest q; q.sound = r.sound; q.bpm = r.timing.bpm(); q.seconds = r.seconds; q.rate = { r.rate }; q.placement = r.placement; q.notes = r.timing.plain() ? r.notes : std::make_shared<const std::vector<Note>>(evenNotes(*r.notes, r.timing)); return buildPart(q, control); }
+    if (!r.isRecording()) {
+        PartRequest q; q.sound = r.sound; q.bpm = r.timing.bpm(); q.seconds = r.seconds; q.rate = { r.rate }; q.placement = r.placement; q.notes = r.timing.plain() ? r.notes : std::make_shared<const std::vector<Note>>(evenNotes(*r.notes, r.timing));
+        q.tone = r.own; q.knobs = r.playing.knobs; q.tuning = r.playing.tuning; if (r.sound == kOwnKit) try { q.kit = std::make_shared<const OwnKit>(readKit(r.kit, r.rate)); } catch (const std::exception& x) { q.sound = "drums-house"; if (note) *note = std::string(x.what()) + " A built-in kit plays instead."; }
+        if (!r.stem.empty()) if (std::error_code e; fs::exists(r.stem, e)) { q.follow = r.playing.follow; q.course = courseFor(r, control); } return buildPart(q, control);
+    }
     std::error_code e; if (r.fingerprint.empty() || !fs::exists(r.file, e)) throw FileError("The recording is missing. Drop \xe2\x80\x9c" + textFrom(r.file.filename()) + "\xe2\x80\x9d onto the window.");
     const WavInfo i = readRecordingInfo(r.file);
     if (i.rate != r.rate) throw FileError("This recording has " + thousands(i.rate) + " samples a second, but the project runs at " + thousands(r.rate) + ". The program never changes a sample rate, so it is not used.");

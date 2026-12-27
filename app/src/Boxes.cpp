@@ -29,7 +29,7 @@ void Box::buttonsRight(Stack& s, std::vector<Press*> all) { auto r = s.row(44); 
 // ---------------------------------------------------------------- open a song
 
 OpenBox::OpenBox(Session& s) : Box("Open a song"), session(s),
-    about("Drop files anywhere on the window, or choose them here: a ZIP or folder with the stems of any song, loose WAV or FLAC files, note files (MIDI), a song file, or a packed project. The original mix can come along, to compare with. Your files are copied and never changed.", lettering(14), true), nameLabel("Song name", lettering(15, Weight::strong)), status({}, lettering(15, Weight::strong)), foundLabel("What each file is. Change it if the program guessed wrong.", lettering(14), true) {
+    about("Drop files anywhere on the window, or choose them here: the folder or ZIP with the stems of a song, loose WAV or FLAC files, note files (MIDI), a song file, or a packed project. Your files are copied and never changed.", lettering(14), true), nameLabel("Song name", lettering(15, Weight::strong)), status({}, lettering(15, Weight::strong)), foundLabel("What each file is. Change it if the program guessed wrong.", lettering(14), true) {
     for (juce::Component* c : std::initializer_list<juce::Component*> { &about, &files, &folder, &status, &cancel }) panel.addAndMakeVisible(c); for (juce::Component* c : std::initializer_list<juce::Component*> { &nameLabel, &name, &foundLabel, &add, &open }) panel.addChildComponent(c);
     prepareText(name, "Song name"); name.setIndents(12, 12); name.onReturnKey = [this] { go(addFirst); }; name.onEscapeKey = [this] { close(); }; files.onClick = [this] { choose(false); }; folder.onClick = [this] { choose(true); };
     open.setToggleState(true, juce::dontSendNotification); open.onClick = [this] { go(false); }; add.onClick = [this] { go(true); }; cancel.onClick = [this] { if (busy) { session.stopWork(); cancel.setEnabled(false); tell(text("Stopping\xe2\x80\xa6"), false); } else close(); };
@@ -42,7 +42,12 @@ void OpenBox::choose(bool wholeFolder) {
 void OpenBox::look(const juce::StringArray& more) {
     if (busy || more.isEmpty()) return; if (session.isBusy()) { tell(text("Waiting for another job to finish\xe2\x80\xa6"), false); juce::Timer::callAfterDelay(250, [safe = juce::Component::SafePointer<OpenBox>(this), more] { if (safe) safe->look(more); }); return; }
     juce::StringArray all = chosen; for (auto& f : more) all.addIfNotAlreadyThere(f); session.keepSetting("openFolder", juce::File(more[0]).getParentDirectory().getFullPathName());
-    working(true); tell(text("Looking at the files\xe2\x80\xa6"), false); session.lookAt(all, [safe = juce::Component::SafePointer<OpenBox>(this), all](std::shared_ptr<Delivery> d, juce::String trouble) { if (!safe) return; auto& b = *safe; b.working(false); if (!d) { b.tell(trouble, true); return; } b.chosen = all; b.found = d; b.list(); });
+    working(true); tell(text("Looking at the files\xe2\x80\xa6"), false); session.lookAt(all, [safe = juce::Component::SafePointer<OpenBox>(this), all](std::shared_ptr<Delivery> d, juce::String trouble) { if (!safe) return; auto& b = *safe; b.working(false); if (!d) { b.tell(trouble, true); return; } b.chosen = all; b.found = d; b.list(); if (b.clear()) b.goWhenFree(); });
+}
+
+// Several stems whose names all say what they are, or a song that is complete: there is nothing to ask.
+bool OpenBox::clear() const {
+    if (!found->whole.empty()) return true; int stems = 0; for (auto& i : found->items) { if (i.known.what == What::stem && !i.known.sure) return false; stems += i.known.what == What::stem; } return stems >= 2 && found->title.size() > 0;
 }
 
 namespace { enum Choice { leaveOut = 1, wholeMix, bandToHear, bandInOne, asNotes, firstRole = 100, firstPart = 300 }; }
@@ -55,7 +60,7 @@ void OpenBox::list() {
         const auto& it = found->items[i]; const auto w = it.known.what; if (w != What::stem && w != What::band && w != What::whole && w != What::notes) continue; Item x; x.index = i; x.name = std::make_unique<Words>(text(it.path), lettering(14, Weight::strong)); x.name->place = juce::Justification::centredLeft; x.what = std::make_unique<juce::ComboBox>(); auto& c = *x.what; c.setTitle("What is " + text(it.path)); c.setHasFocusOutline(true);
         if (w == What::notes) { c.addItem("Notes", asNotes); c.addItem("Leave it out", leaveOut); c.setSelectedId(asNotes, juce::dontSendNotification); }
         else {
-            c.addSectionHeading("A stem of its own"); for (int r = 0; r < roleCount; r++) c.addItem(startFor((Role) r).label, firstRole + r); c.addItem("Whole band in one file (starts muted)", bandInOne); c.addSectionHeading("To compare with"); c.addItem("The original mix", wholeMix); c.addItem("The original band, without vocals", bandToHear);
+            c.addSectionHeading("A stem of its own"); for (int r = 0; r < roleCount; r++) c.addItem(startFor((Role) r).label, firstRole + r); c.addItem("The whole band in one file (used if its stems are not here)", bandInOne); c.addSectionHeading("To compare with"); c.addItem("The original mix", wholeMix); c.addItem("The original band, without vocals", bandToHear);
             if (here && !here->parts.empty()) { c.addSectionHeading("Another version of a part in this song"); for (size_t k = 0; k < here->parts.size() && k < 200; k++) c.addItem(text("Version of ") + text(here->parts[k].name), firstPart + (int) k); } c.addSeparator(); c.addItem("Leave it out", leaveOut);
             c.setSelectedId(w == What::whole ? wholeMix : w == What::band ? bandInOne : firstRole + (int) it.known.role, juce::dontSendNotification);
         }
@@ -70,6 +75,7 @@ void OpenBox::list() {
     tell(whole ? "Ready to open " + text(textFrom(found->whole.filename())) + "." : (addFirst ? text("\xe2\x80\x9c") + text(here->title) + text("\xe2\x80\x9d has no original mix yet, so ") + (guessed ? "this file is taken as that. If it is a stem, change it above." : "you can add it.") : "Found " + text(found->describe()) + "."), false); name.grabKeyboardFocus();
 }
 void OpenBox::working(bool on) { busy = on; for (juce::Component* c : std::initializer_list<juce::Component*> { &files, &folder, &name, &add, &open }) c->setEnabled(!on); for (auto& i : items) i.what->setEnabled(!on); cancel.setEnabled(true); cancel.setButtonText(on ? "Stop" : "Cancel"); }
+void OpenBox::goWhenFree() { if (busy || !found) return; if (!session.isBusy()) { go(false); return; } juce::Timer::callAfterDelay(20, [safe = juce::Component::SafePointer<OpenBox>(this)] { if (safe) safe->goWhenFree(); }); }
 void OpenBox::go(bool here) {
     if (busy || !found) return; if (session.isBusy()) { tell("Another job is still running. Try again in a moment.", true); return; }
     if (!here) for (auto& i : found->items) i.known.part = 0; working(true); tell(text("Reading the files\xe2\x80\xa6"), false); using Safe = juce::Component::SafePointer<OpenBox>;

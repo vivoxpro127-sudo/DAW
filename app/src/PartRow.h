@@ -38,11 +38,12 @@ public:
     void paint(juce::Graphics&) override; void resized() override;
     const int id;
 private:
-    struct Knob { std::unique_ptr<juce::Slider> slider; juce::String name, low, high; std::function<double&(wb::Part&)> value; juce::Rectangle<int> place; };
-    void link(juce::Slider&, std::function<double&(wb::Part&)>); void fillSounds(); void choose(int item);
-    int knobColumns(int width) const { return std::max(1, std::min((int) knobs.size(), (width + 22) / (170 + 22))); }
+    struct Knob { std::unique_ptr<juce::Slider> slider; juce::String name, low, high; std::function<double&(wb::Part&)> value; juce::Rectangle<int> place; int group = 0; };
+    template <typename F> int placeKnobs(int width, F&& visit) const;       // where each knob goes, group by group. Returns the height
+    void link(juce::Slider&, std::function<double&(wb::Part&)>); void fillSounds(); void choose(int item); int chosenItem(const wb::Part&) const;
+    int knobColumns(int width) const { return std::max(1, (width + 22) / (170 + 22)); }
     int tall() const { return compact ? 52 : 64; }
-    Session& session; const bool compact; bool open = false; int gesture = 0; Lane lane; juce::ComboBox sound; juce::Slider volume; Press mute, solo, more; std::vector<Knob> knobs; std::unique_ptr<PartSettings> settings; std::unique_ptr<NoteEditor> editor; juce::Rectangle<int> nameArea, volumeLabel, moreArea;
+    Session& session; const bool compact; bool open = false; int gesture = 0; Lane lane; juce::ComboBox sound; juce::Slider volume; Press mute, solo, more; std::vector<Knob> knobs; std::vector<std::pair<juce::String, juce::Rectangle<int>>> headings; std::unique_ptr<PartSettings> settings; std::unique_ptr<NoteEditor> editor; juce::Rectangle<int> nameArea, volumeLabel, moreArea;
 };
 
 // The last row: the volume of the whole song, and what is done to all of it.

@@ -43,7 +43,7 @@ void Session::changed(bool partsToo) {
 // Do the rows on the screen still fit? Anything that changes what a row is made of builds it anew.
 static bool sameParts(const Song& a, const Song& b) {
     if (a.parts.size() != b.parts.size() || a.hasOriginal != b.hasOriginal || a.hasStems() != b.hasStems()) return false;
-    for (size_t i = 0; i < a.parts.size(); i++) { const auto &p = a.parts[i], &q = b.parts[i]; if (p.id != q.id || p.role != q.role || p.isRecording() != q.isRecording() || p.sources.size() != q.sources.size() || !p.notes != !q.notes) return false; }
+    for (size_t i = 0; i < a.parts.size(); i++) { const auto &p = a.parts[i], &q = b.parts[i]; if (p.id != q.id || p.role != q.role || p.isRecording() != q.isRecording() || isOwn(p.source().sound) != isOwn(q.source().sound) || !p.ownSound() != !q.ownSound() || p.sources.size() != q.sources.size() || !p.notes != !q.notes) return false; }
     return true;
 }
 
@@ -75,7 +75,9 @@ void Session::timerCallback() {
     if (player->changes() != seen || on != wasPlaying) { seen = player->changes(); listeners.call(&Listener::soundsChanged); }
     if (on || wasPlaying) listeners.call(&Listener::moved);
     if (const float p = player->mixer().takePeak(); on && p > 1.0005f && p > tooLoud * 1.02f && !player->listening().missing && !player->listening().compare) { tooLoud = p; listeners.call(&Listener::soundsChanged); }
-    if (song().toFind && !hearingFor && !hearFailed && !working) hear(song().toFind);
+    // new instruments together may reach higher than a sound card can play: then the whole song is turned down by as much, once
+    if (settling) if (const double p = player->takePeak(); p > 0) { settling = false; if (p > .98) { const double by = std::ceil(20 * std::log10(p / .97) * 10) / 10; history.revise([&](Song& s) { s.volume = clampTo(s.volume - by, -24, 24); }); changed(false); tooLoud = 0; } }
+    if (song().toFind && !hearingFor && !hearFailed && !working) { if (song().toFind & Song::findNotes) make(); else hear(song().toFind); }
     wasPlaying = on; if (on) lastSound = now;
     if (wasChecking && !card.isChecking()) { wasChecking = false; if (card.isOpen()) sayOfCard({}); }
     // Sole use silences every other program, so the sound card is handed back a while after the music stops.
@@ -89,7 +91,7 @@ void Session::keepSetting(const juce::String& name, const juce::var& v) { settin
 juce::String Session::savedMessage() const { const auto t = saver.trouble(); return t.empty() ? juce::String("Your changes are kept automatically.") : text(t); }
 
 void Session::use(Opened o) {
-    stopHearing(); found.reset(); hearFailed = false; tooLoud = 0; saver.flush(); history.start(o.song); folder = o.folder; seen = 0; player->open(song(), folder); player->setAsFinished((bool) setting("asFinished", false) && song().finish); keepSetting("lastSong", text(textFrom(folder)));
+    stopHearing(); found.reset(); hearFailed = false; tooLoud = 0; settling = false; saver.flush(); history.start(o.song); folder = o.folder; seen = 0; player->open(song(), folder); player->setAsFinished((bool) setting("asFinished", false) && song().finish); keepSetting("lastSong", text(textFrom(folder)));
     listeners.call(&Listener::songOpened); listeners.call(&Listener::moved); juce::StringArray m; for (auto& t : o.messages) m.add(text(t)); arrival = m.joinIntoString("\n"); say(arrival);
 }
 
@@ -179,7 +181,7 @@ juce::StringArray Session::fillMissing(const juce::Array<juce::File>& files) {
 // ---------------------------------------------------------------- listening to the stems
 
 std::vector<Source> Session::stemsNow() const { std::vector<Source> v; if (!hasSong()) return v; for (auto& p : song().parts) if (countsAsStem(p)) v.push_back(asStem(p).source()); if (song().hasOriginal) { v.push_back({}); v.push_back(song().original); } for (auto& q : v) q.label.clear(); return v; }
-void Session::stopHearing() { if (earControl) earControl->cancelled = true; if (ear.joinable()) ear.join(); earControl = {}; hearingFor = 0; }
+void Session::stopHearing() { if (earControl) earControl->cancelled = true; if (ear.joinable()) ear.join(); earControl = {}; hearingFor = 0; makingNow.clear(); }
 
 void Session::hear(int find) {
     if (!hasSong()) return; stopHearing(); const Song now = song(); const auto at = folder; const auto stems = stemsNow(); hearingFor = find; earControl = std::make_shared<BuildControl>(); const auto control = earControl;
@@ -192,6 +194,21 @@ void Session::hear(int find) {
             if (!drums.empty()) t.drums = makeNotes(drums); if (t.stems.empty()) throw FileError("There is no recording to listen to."); f = listen(t, control.get());
         } catch (const BuildCancelled&) { return; } catch (const std::exception& x) { trouble = text(x.what()); }
         onScreen([this, f, trouble, control, stems] { if (control != earControl) return; hearingFor = 0; if (!f) { hearFailed = true; say(trouble); listeners.call(&Listener::songChanged); return; } if (f->found & Song::findPlaces) { found = *f; foundFor = stems; timesFound++; } heardAll(*f); });
+    });
+    listeners.call(&Listener::songChanged);
+}
+bool Session::canMakeInstruments() const { return hasSong() && !(song().toFind & Song::findNotes) && std::any_of(song().parts.begin(), song().parts.end(), [this](auto& p) { return canConvert(song(), p); }); }
+void Session::makeInstruments() { if (!hasSong()) return; hearFailed = false; if (hearingFor && !(hearingFor & Song::findNotes)) stopHearing(); history.revise([](Song& s) { s.toFind |= Song::findNotes; }); changed(false); }
+void Session::stopMaking() { if (!(hearingFor & Song::findNotes)) return; stopHearing(); history.revise([](Song& s) { s.toFind = 0; }); changed(false); say("Stopped. The stems play as they are."); }
+void Session::make() {
+    stopHearing(); const Song now = song(); const auto at = folder; hearingFor = now.toFind; makingNow = text("Getting ready\xe2\x80\xa6"); earControl = std::make_shared<BuildControl>(); const auto control = earControl;
+    ear = std::thread([this, now, at, control] {
+        std::optional<Conversion> c; juce::String trouble; const Say say = [&](const std::string& s) { const auto t = text(s); onScreen([this, t, control] { if (control == earControl) { makingNow = t; listeners.call(&Listener::soundsChanged); } }); };
+        try { c = convert(at, now, {}, say, control.get()); } catch (const BuildCancelled&) { return; } catch (const std::exception& x) { trouble = text(x.what()); }
+        onScreen([this, c, trouble, control, now] {
+            if (control != earControl) return; hearingFor = 0; makingNow.clear(); if (!c) { hearFailed = true; Session::say("The stems could not be turned into instruments: " + trouble); listeners.call(&Listener::songChanged); return; }
+            history.revise([&](Song& s) { takeIn(s, now, *c); }); changed(true); if (!c->parts && c->messages.empty()) return; if (c->parts) { settling = true; player->askPeak(); } juce::StringArray m; if (arrival.isNotEmpty() && (ofCard ? underneath : shownMessage) == arrival) m.add(arrival); arrival.clear(); for (auto& t : c->messages) m.add(text(t)); Session::say(m.joinIntoString("\n"));
+        });
     });
     listeners.call(&Listener::songChanged);
 }

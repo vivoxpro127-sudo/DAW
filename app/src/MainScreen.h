@@ -19,7 +19,7 @@ public:
 private:
     void placeSections();
     float titleSize(int width) const { return juce::jlimit(24.f, 38.f, (float) width * .044f); }
-    Session& session; std::vector<wb::Library::Entry> entries; juce::String title; PlayButton play; Press repeat { "Repeat section" }, compare { "Hear the original band" }, finished { "Hear as finished song" }; Words where { {}, lettering(16, Weight::heavy) };
+    Session& session; std::vector<wb::Library::Entry> entries; juce::String title; PlayButton play; Press repeat { "Repeat section" }, stems { "Hear the stems" }, compare { "Hear the original band" }, finished { "Hear as finished song" }; Words where { {}, lettering(16, Weight::heavy) };
     juce::Component strip; juce::Viewport stripView; std::vector<std::unique_ptr<Press>> sections; int lit = -1; std::vector<wb::Section> shown; wb::Timing shownTiming; Words name { {}, lettering(30, Weight::title) };
 };
 
@@ -43,12 +43,13 @@ public:
     void fileDragEnter(const juce::StringArray&, int, int) override { dropping = true; repaint(); } void fileDragExit(const juce::StringArray&) override { dropping = false; repaint(); } void paintOverChildren(juce::Graphics&) override;
     void lookChanged();                                         // Windows went from light to dark or back
     void take(const juce::StringArray& files);
+    void compareWithOriginal() { openPanel(3); }                // or closes it
 private:
     void songOpened() override; void songChanged() override; void soundsChanged() override; void moved() override; void said(const juce::String&) override; void timerCallback() override;
     void showBox(std::unique_ptr<Box>); void layPage(); void startAgainLabel(); void toggleRow(int id); void showMessage(); void openPanel(int which); void addPart(); int rowsWidth() const;
     Session& session; TimeView time; Header header; TimeBar bar; juce::TooltipWindow tips { this, 600 };
-    struct Page : juce::Component {} page; juce::Viewport view; Words stylesHeading { "Band style", lettering(18, Weight::heavy) }, stylesNote { "One press changes every instrument. You can still pick each sound yourself below.", lettering(14), true };
-    Words noSongs { text("No songs here yet. Press \xe2\x80\x9cOpen a song\xe2\x80\x9d, or drop the stems of any song onto this window: a ZIP, a folder, or loose WAV or FLAC files. MIDI files, song files and packed projects open too."), lettering(16, Weight::strong) };
-    std::vector<std::unique_ptr<Press>> styles; std::vector<std::unique_ptr<PartRow>> rows; WholeSong whole; Press speed { "Speed, bars and key" }, sections { "Sections" }, check { "Check the stems" }, add { "Add a part" }; std::unique_ptr<SongPanel> panel; int panelOpen = 0; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
+    struct Page : juce::Component {} page; juce::Viewport view; Words stylesHeading { "Instruments", lettering(18, Weight::heavy) }, stylesNote { "One press changes every instrument. You can still pick each one yourself below.", lettering(14), true };
+    Words noSongs { text("Drop the stems of a song onto this window: a folder, a ZIP, or loose WAV or FLAC files. The program writes down their notes, makes an instrument for each one, and plays the song with them. MIDI files, song files and packed projects open too."), lettering(16, Weight::strong) };
+    std::vector<std::unique_ptr<Press>> styles; Press likeStems { "Like the stems" }; std::vector<std::unique_ptr<PartRow>> rows; WholeSong whole; Press speed { "Speed, bars and key" }, sections { "Sections" }, make { "Turn the stems into instruments" }, add { "Add a part" }; std::unique_ptr<SongPanel> panel; int panelOpen = 0; Press undo { "Undo" }, redo { "Redo" }, again, about { "About" }; Words saved { {}, lettering(14), true };
     juce::String message; Words messageText { {}, lettering(15, Weight::strong) }; Press messageClose { "Close" }; std::unique_ptr<Box> box; bool dropping = false, sure = false; wb::fs::path openFolder; int openPart = 0;
 };

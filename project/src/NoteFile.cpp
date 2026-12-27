@@ -106,7 +106,8 @@ NoteFile readNoteFile(const std::vector<uint8_t>& data) {
 
 std::vector<uint8_t> writeNoteFile(const Song& song) {
     // 24,000 divisions of a beat hold every position the program uses exactly (the original's 480 moved some by 0.0006 s)
-    constexpr int perBeat = 24000, perStep = perBeat / 4;
+    constexpr int perBeat = 4800,        // a tenth of a thousandth of a second. Finer would be possible, but some programs then take a long song for a damaged file
+         perStep = perBeat / 4;
     std::vector<uint8_t> o;
     struct Event { int64_t at; int order; std::vector<uint8_t> bytes; };
     const auto u4 = [](std::vector<uint8_t>& b, uint32_t v) { for (int i = 24; i >= 0; i -= 8) b.push_back((uint8_t) (v >> i)); };

@@ -3,14 +3,14 @@
 namespace wb {
 
 std::shared_ptr<PartAudio> buildPart(const PartRequest& q, BuildControl* control) {
-    const Recipe& P = recipeFor(q.sound);
+    const bool own = q.tone || q.kit; const std::string sound = q.kit ? "drums-house" : q.sound; const Recipe& P = recipeFor(sound); const double raise = P.generator == Generator::drumKit ? 0 : q.knobs.octave * 12 + q.tuning / 100;
     const double SR = q.rate.perSecond, step = 60 / q.bpm / 4 * SR;
     const int n = (int) std::ceil(q.seconds * SR);
     auto audio = std::make_shared<PartAudio>();
     audio->rate = SR;
     audio->left.assign((size_t) n, 0.f);
-    if (!P.oneChannel) audio->right.assign((size_t) n, 0.f);
-    float *L = audio->left.data(), *R = P.oneChannel ? L : audio->right.data();
+    const bool oneChannel = P.oneChannel && !own; if (!oneChannel) audio->right.assign((size_t) n, 0.f);
+    float *L = audio->left.data(), *R = oneChannel ? L : audio->right.data();
     const auto& notes = *q.notes;
     const auto check = [&] { if (control && control->cancelled) throw BuildCancelled(); };
 
@@ -25,11 +25,13 @@ std::shared_ptr<PartAudio> buildPart(const PartRequest& q, BuildControl* control
         if (!spans.empty() && a < spans.back().to + SR) spans.back().to = std::max(spans.back().to, b); else spans.push_back({ a, b });
     }
 
-    if (P.generator == Generator::drumKit) {
+    if (q.tone) playOwnTone({ L, R, n }, ordered, 60 / q.bpm / 4, *q.tone, q.knobs, q.tuning, q.rate, control);
+    else if (q.kit) playOwnKit({ L, R, n }, ordered, 60 / q.bpm / 4, *q.kit, P.kit, q.rate, control);
+    else if (P.generator == Generator::drumKit) {
         placeDrums({ L, R, n }, ordered, step, P.kit, q.rate, control);
         evenOut(L, R, n, { -10, 2, .012, .12, 1.5 }, q.rate);
     } else {
-        Random random((double) q.sound.size() * 13 + 5);
+        Random random((double) sound.size() * 13 + 5);
         const auto generator = makeGenerator(P, q.rate, q.placement);
         const Canvas canvas { L, P.oneChannel ? nullptr : R, n };
         for (size_t i = 0; i < notes.size(); i++) {
@@ -37,7 +39,7 @@ std::shared_ptr<PartAudio> buildPart(const PartRequest& q, BuildControl* control
             const double a = roundHalfUp(notes[i].start * step);
             if (a < n && a >= 0) {
                 const double step48 = 60 / q.bpm / 4 * kReferenceRate;
-                generator->add(canvas, { (int) a, std::max(q.rate.count(600), (int) roundHalfUp(notes[i].length * step)), notes[i].pitch, clampTo(notes[i].strength / 110, .1, 1.15),
+                generator->add(canvas, { (int) a, std::max(q.rate.count(600), (int) roundHalfUp(notes[i].length * step)), notes[i].pitch + raise, clampTo(notes[i].strength / 110, .1, 1.15),
                     std::max(600, (int) roundHalfUp(notes[i].length * step48)), (int) (std::ceil(q.seconds * kReferenceRate) - roundHalfUp(notes[i].start * step48)) }, random);
             }
             if (control && i % 40 == 0) control->percent = (int) roundHalfUp(100.0 * (double) i / (double) notes.size());
@@ -56,7 +58,7 @@ std::shared_ptr<PartAudio> buildPart(const PartRequest& q, BuildControl* control
             if (P.chorus != ChorusKind::none && !P.oneChannel) chorus(l, r, length, P.chorus, q.rate);
         }
     }
-    check();
+    check(); if (q.course && q.follow > 0 && !notes.empty()) { follow(*audio, *q.course, q.follow, control); L = audio->left.data(); R = audio->right.data(); }
     audio->loudnessBefore = notes.empty() ? -70 : loudness(L, R, n, q.rate, &spans);
     const double g = audio->loudnessBefore > -69 ? decibels(kPartLoudness - audio->loudnessBefore) : 1;
     for (int i = 0; i < n; i++) L[i] = (float) (L[i] * g);

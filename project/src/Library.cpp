@@ -218,6 +218,12 @@ Opened Library::add(const Request& q, const std::function<void(const std::string
             return {};
         });
         std::error_code e; for (auto& t : temporary) fs::remove(t, e);
+        // the drums that a part made out of its own hits
+        if (project) for (auto& p : s.parts) if (!p.ownKit.empty()) {
+            if (p.ownKit != cleanName(p.ownKit)) { p.ownKit.clear(); continue; } const fs::path to = o.folder / "Instruments" / pathFrom(p.ownKit); fs::create_directories(to, e);
+            if (!zip) { for (auto i = fs::directory_iterator(beside / "Instruments" / pathFrom(p.ownKit), e); !e && i != fs::directory_iterator(); i.increment(e)) if (i->is_regular_file() && ending(i->path()) == ".wav") fs::copy_file(i->path(), to / i->path().filename(), e); }
+            else for (auto& x : zip->entries()) if (const fs::path f = pathFrom(x.name); ending(f) == ".wav" && f.parent_path().filename() == pathFrom(p.ownKit) && f.parent_path().parent_path().filename() == "Instruments") zip->copyTo(x, to / f.filename());
+        }
         save(o.folder, s);
     } catch (...) { std::error_code e; fs::remove_all(o.folder, e); throw; }       // only the folder made a moment ago
     if (const auto m = missing(s); !m.empty()) o.messages.push_back(m);

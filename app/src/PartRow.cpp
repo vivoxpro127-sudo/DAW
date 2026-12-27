@@ -23,11 +23,11 @@ PartSettings::PartSettings(Session& s, int part) : session(s), id(part), nameLab
         const auto one = [&](const char* label, const char* tip, double seconds) { auto b = std::make_unique<Press>(text(label)); b->textSize = 14; b->setTooltip(text(tip)); b->onClick = [this, seconds] { const double r = session.song().soundRate().perSecond; nudge(std::abs(seconds) < 1e-9 ? 0 : std::abs(seconds) < 5e-5 ? (seconds < 0 ? -1 : 1) : (int64_t) std::llround(seconds * r)); }; addAndMakeVisible(*b); nudges.push_back(std::move(b)); };
         one("\xe2\x88\x92" "10 ms", "Ten thousandths of a second earlier", -.01); one("\xe2\x88\x92" "1 ms", "One thousandth of a second earlier", -.001); one("\xe2\x88\x92" "1 sample", "The smallest step there is, earlier", -1e-5); one("+1 sample", "The smallest step there is, later", 1e-5); one("+1 ms", "One thousandth of a second later", .001); one("+10 ms", "Ten thousandths of a second later", .01);
         placeLabel.setVisible(true); placeNow.setVisible(true); back.onClick = [this] { session.editPart(id, [](Part& q) { q.source().shift = 0; }); };
-        counts.setVisible(true); counts.setTooltip("Switch this off for a recording that holds the same music as other parts, such as a whole band in one file. It is then left out when the stems are added up and compared with the original mix."); counts.onClick = [this] { session.editPart(id, [](Part& q) { q.spare = !q.spare; }); };
+        counts.setVisible(session.song().hasOriginal); counts.setTooltip("Switch this off for a recording that holds the same music as other parts, such as a whole band in one file. It is then left out when the stems are added up and compared with the original mix."); counts.onClick = [this] { session.editPart(id, [](Part& q) { q.spare = !q.spare; }); };
         original.setVisible(session.song().hasStems() && session.song().parts.size() > 1); original.setTooltip("For a recording of the finished song that was taken for a stem. It is then only used to compare with, and no longer plays along. Undo brings it back."); original.onClick = [this] { later([this] { session.useAsOriginal(id); }); };
     }
     if (p.sources.size() > 1) {
-        for (size_t i = 0; i < p.sources.size(); i++) { const auto& q = p.sources[i]; version.addItem(q.kind == Source::Kind::sound ? text("Built-in: ") + recipeFor(q.sound).name : text(q.label.empty() ? q.file : q.label), (int) i + 1); }
+        for (size_t i = 0; i < p.sources.size(); i++) { const auto& q = p.sources[i]; version.addItem(q.kind == Source::Kind::sound ? (isOwn(q.sound) ? juce::String("Made to resemble the stem") : text("Built-in: ") + recipeFor(q.sound).name) : text(q.label.empty() ? q.file : q.label), (int) i + 1); }
         version.setTitle("Version used in this section"); version.setHasFocusOutline(true); versionLabel.setVisible(true); version.setVisible(true); version.setTooltip("Plays another version in the section you are in, and leaves the rest of the song as it is. Good for a stem that came out better in one split here and in another there.");
         version.onChange = [this] { const int k = version.getSelectedId() - 1; if (k >= 0) session.editPart(id, [&](Part& q) { q.pick(sectionBar(0), sectionBar(1), k); }); }; everywhere.onClick = [this] { session.editPart(id, [](Part& q) { q.picks.clear(); }); };
     }
@@ -71,23 +71,26 @@ PartRow::PartRow(Session& s, TimeView& view, int part, bool small, std::function
     const Part& p = *s.song().find(part); const juce::String name = text(p.name); setWantsKeyboardFocus(false); addAndMakeVisible(lane); fillSounds();
     prepareSlider(volume, name + " volume", -24, 14, .5); link(volume, [](Part& q) -> double& { return q.volume; }); volume.setTooltip(p.isRecording() && p.source().ownLevel ? "Volume. 0 leaves the stem exactly as it is. Double-click to go back to 0." : "Volume"); volume.setTextValueSuffix(" dB"); volume.setDoubleClickReturnValue(true, p.isRecording() && p.source().ownLevel ? 0 : startFor(p.role).volume); addAndMakeVisible(volume);
     for (auto* b : { &mute, &solo, &more }) { b->textSize = 14; addAndMakeVisible(b); }
-    solo.setTooltip("Hear only this part"); more.setTooltip(p.notes ? "Left or right, tone, space, name, colour, and notes" : "Left or right, tone, space, name and colour");
+    solo.setTooltip("Hear only this part"); more.setTooltip(p.notes ? "The instrument, effects, name, colour, and notes" : "Effects, name and colour");
     mute.onClick = [this] { session.editPart(id, [](Part& q) { q.muted = !q.muted; }); };
     solo.onClick = [this] { auto& d = session.desk(); d.setSolo(d.listening().solo == id ? 0 : id); session.listeners.call(&Session::Listener::songChanged); };
     more.onClick = [this, toggle] { toggle(id); };
     refresh();
 }
 
-// What the part can play: its recordings, and the built-in sounds if it has notes.
+// What the part can play: the instrument made for it, the built-in sounds, and its recordings.
+enum { ownItem = 900, firstRecording = 1000 };
 void PartRow::fillSounds() {
     const Part& p = *session.song().find(id); const int recordings = (int) std::count_if(p.sources.begin(), p.sources.end(), [](auto& q) { return q.kind == Source::Kind::recording; }); if (!p.notes && recordings < 2) return;
-    if (recordings) { sound.addSectionHeading(recordings > 1 ? "Recordings" : "Recording"); for (size_t i = 0; i < p.sources.size(); i++) if (const auto& q = p.sources[i]; q.kind == Source::Kind::recording) sound.addItem(recordings > 1 ? text(q.label.empty() ? q.file : q.label) : juce::String("The recording"), 1000 + (int) i); }
+    if (p.notes && p.ownSound()) { sound.addSectionHeading("Made for this part"); sound.addItem("Like the stem", ownItem); }
     if (p.notes) { std::vector<SoundGroup> groups = soundGroups(); const std::string first = startFor(p.role).family; std::stable_sort(groups.begin(), groups.end(), [&](auto& a, auto& b) { return (a.prefix == first) > (b.prefix == first); });
         for (auto& g : groups) { if (p.isDrums() != (std::string(g.prefix) == "drums-")) continue; sound.addSectionHeading(text(g.name)); for (auto& r : recipes()) if (std::string(r.id).rfind(g.prefix, 0) == 0) sound.addItem(text(r.name), (int) (&r - recipes().data()) + 1); } }
-    sound.setTitle(text(p.name) + " sound"); sound.setHasFocusOutline(true); addAndMakeVisible(sound); if (recordings && p.notes) sound.setTooltip("Plays the recording, or its notes with a built-in sound as loud as the recording");
+    if (recordings) { sound.addSectionHeading(recordings > 1 ? "Recordings" : "Recording"); for (size_t i = 0; i < p.sources.size(); i++) if (const auto& q = p.sources[i]; q.kind == Source::Kind::recording) sound.addItem(recordings > 1 ? text(q.label.empty() ? q.file : q.label) : juce::String(p.stem() >= 0 ? "The stem itself" : "The recording"), firstRecording + (int) i); }
+    sound.setTitle(text(p.name) + " sound"); sound.setHasFocusOutline(true); addAndMakeVisible(sound); if (recordings && p.notes) sound.setTooltip("What plays this part: an instrument with the notes that were heard in the stem, as loud as the stem, or the stem itself");
     sound.onChange = [this] { const int i = sound.getSelectedId(); if (i > 0) juce::MessageManager::callAsync([safe = juce::Component::SafePointer<PartRow>(this), i] { if (safe) safe->choose(i); }); };
 }
-void PartRow::choose(int i) { session.editPart(id, [i](Part& q) { if (i >= 1000) q.chosen = std::min(i - 1000, (int) q.sources.size() - 1); else q.useSound(recipes()[(size_t) i - 1].id); }); }
+void PartRow::choose(int i) { session.editPart(id, [i](Part& q) { if (i >= firstRecording) q.chosen = std::min(i - firstRecording, (int) q.sources.size() - 1); else if (i == ownItem) { if (q.ownSound()) q.useSound(q.ownSound()); } else q.useSound(recipes()[(size_t) i - 1].id); }); }
+int PartRow::chosenItem(const Part& p) const { return p.isRecording() ? firstRecording + p.chosen : isOwn(p.source().sound) ? ownItem : (int) (&recipeFor(p.source().sound) - recipes().data()) + 1; }
 
 // One drag of a slider is one step for undo. Each press of an arrow key is one step too.
 void PartRow::link(juce::Slider& s, std::function<double&(Part&)> value) {
@@ -98,7 +101,7 @@ void PartRow::link(juce::Slider& s, std::function<double&(Part&)> value) {
 void PartRow::refresh() {
     const Part* p = session.song().find(id); if (!p) return; const auto& listen = session.desk().listening();
     if (const auto name = text(p->name); name != getTitle() || mute.getTitle().isEmpty()) { setTitle(name); mute.setTitle("Mute " + name); solo.setTitle("Hear only " + name); more.setTitle("More for " + name); sound.setTitle(name + " sound"); volume.setTitle(name + " volume"); }
-    if (sound.isVisible()) { const int k = p->isRecording() ? 1000 + p->chosen : (int) (&recipeFor(p->source().sound) - recipes().data()) + 1; if (sound.getSelectedId() != k) sound.setSelectedId(k, juce::dontSendNotification); }
+    if (sound.isVisible()) { const int k = chosenItem(*p); if (sound.getSelectedId() != k) sound.setSelectedId(k, juce::dontSendNotification); }
     if (!volume.isMouseButtonDown()) volume.setValue(p->volume, juce::dontSendNotification); repaint(volumeLabel); repaint(nameArea);
     mute.setToggleState(p->muted, juce::dontSendNotification); solo.setToggleState(listen.solo == id, juce::dontSendNotification); lane.setHeard(heard(session.song(), *p, listen));
     Part copy = *p; for (auto& k : knobs) if (!k.slider->isMouseButtonDown()) k.slider->setValue(k.value(copy), juce::dontSendNotification);
@@ -110,14 +113,30 @@ void PartRow::moved() { lane.showPosition(); if (settings) settings->moved(); if
 void PartRow::setOpen(bool o) {
     if (o == open) return; open = o; more.setButtonText(open ? "Close" : "More"); knobs.clear(); settings.reset(); editor.reset(); const Part& p = *session.song().find(id);
     if (open) {
-        const auto add = [&](const char* n, const char* a, const char* b, double lo, double hi, double step, double usual, std::function<double&(Part&)> v) { Knob k; k.name = n; k.low = a; k.high = b; k.value = v; k.slider = std::make_unique<juce::Slider>(); prepareSlider(*k.slider, text(p.name) + ", " + n, lo, hi, step); k.slider->setDoubleClickReturnValue(true, usual); link(*k.slider, v); addAndMakeVisible(*k.slider); knobs.push_back(std::move(k)); };
-        const bool stem = p.isRecording() && p.source().ownLevel; const auto& d = startFor(p.role);
-        add("Left or right", "Left", "Right", -1, 1, .05, 0, [](Part& q) -> double& { return q.position; }); add("Tone", "Darker", "Brighter", -1, 1, .05, 0, [](Part& q) -> double& { return q.tone; }); add("Space", "Close", "Far away", 0, 1, .02, stem ? 0 : d.space, [](Part& q) -> double& { return q.space; });
-        const Song& s = session.song(); if (!p.isDrums() && std::any_of(s.parts.begin(), s.parts.end(), [](auto& q) { return q.isDrums() && q.notes; })) add("Pump with the beat", "None", "A lot", 0, 14, .5, stem ? 0 : d.pump, [](Part& q) -> double& { return q.pump; });
+        int group = 0; const auto add = [&](const char* n, const char* a, const char* b, double lo, double hi, double step, double usual, const char* tip, std::function<double&(Part&)> v) { Knob k; k.group = group; k.name = n; k.low = a; k.high = b; k.value = v; k.slider = std::make_unique<juce::Slider>(); prepareSlider(*k.slider, text(p.name) + ", " + n, lo, hi, step); k.slider->setDoubleClickReturnValue(true, usual); k.slider->setTooltip(text(tip)); link(*k.slider, v); addAndMakeVisible(*k.slider); knobs.push_back(std::move(k)); };
+        const bool stem = p.isRecording() && p.source().ownLevel, made = !p.isRecording() && p.converted(), own = !p.isRecording() && p.source().sound == kOwnTone; const auto& d = startFor(p.role); const Song& s = session.song();
+        if (made || own) {
+            group = 1; if (made) add("Follow the stem", "Steady", "Closely", 0, 1, .05, p.isDrums() ? 0 : .6, "How closely the instrument's loudness and brightness move along with the stem, from moment to moment", [](Part& q) -> double& { return q.playing.follow; });
+            if (!p.isDrums()) add("Octave", "Lower", "Higher", -2, 2, 1, 0, "Plays every note one or two octaves lower or higher", [](Part& q) -> double& { return q.playing.knobs.octave; });
+            if (own) { add("Start of a note", "Sharp", "Soft", 0, 1, .02, 0, "How slowly each note begins", [](Part& q) -> double& { return q.playing.knobs.attack; }); add("End of a note", "Short", "Long", -1, 1, .05, 0, "How long each note rings on after it ends", [](Part& q) -> double& { return q.playing.knobs.release; }); add("Thickness", "Thin", "Thick", -1, 1, .05, 0, "One voice, or many slightly apart", [](Part& q) -> double& { return q.playing.knobs.thick; }); add("Overtones", "Fewer", "More", -1, 1, .05, 0, "How bright the instrument itself is", [](Part& q) -> double& { return q.playing.knobs.bright; }); }
+        }
+        group = 2; add("Left or right", "Left", "Right", -1, 1, .05, 0, "Where it stands between the two speakers", [](Part& q) -> double& { return q.position; }); add("Drive", "Clean", "Rough", 0, 1, .02, 0, "Warmth, and further up distortion", [](Part& q) -> double& { return q.effects.drive; });
+        add("Bass", "Less", "More", -1, 1, .05, 0, "Everything below a low male voice", [](Part& q) -> double& { return q.effects.low; }); add("Middle", "Less", "More", -1, 1, .05, 0, "Where most voices and instruments sit", [](Part& q) -> double& { return q.effects.mid; }); add("Tone", "Darker", "Brighter", -1, 1, .05, 0, "The balance between dull and bright", [](Part& q) -> double& { return q.tone; });
+        add("Punch", "Softer", "Harder", -1, 1, .05, 0, "Takes the edge off each hit or note, or adds to it", [](Part& q) -> double& { return q.effects.punch; }); add("Width", "Narrow", "Wide", -1, 1, .05, 0, "How far it spreads between the speakers", [](Part& q) -> double& { return q.effects.width; });
+        add("Echo", "None", "A lot", 0, 1, .02, 0, "Repeats in time with the song, left and right in turn", [](Part& q) -> double& { return q.effects.echo; }); add("Time between echoes", "Short", "Long", 1, 8, 1, 3, "In quarters of a beat. 4 is one beat, 3 is the usual bouncing one", [](Part& q) -> double& { return q.effects.echoSteps; });
+        add("Space", "Close", "Far away", 0, 1, .02, stem ? 0 : d.space, "The room around it", [](Part& q) -> double& { return q.space; });
+        if (!p.isDrums() && std::any_of(s.parts.begin(), s.parts.end(), [](auto& q) { return q.isDrums() && q.notes; })) add("Pump with the beat", "None", "A lot", 0, 14, .5, stem ? 0 : d.pump, "Ducks at every bass drum, as in dance music", [](Part& q) -> double& { return q.pump; });
         settings = std::make_unique<PartSettings>(session, id); addAndMakeVisible(*settings); if (p.notes) { editor = std::make_unique<NoteEditor>(session, id); addAndMakeVisible(*editor); }
         refresh();
     }
     resized(); repaint();
+}
+
+// Groups with a heading each; without an instrument to set, there is one group and no heading.
+template <typename F> int PartRow::placeKnobs(int w, F&& visit) const {
+    const int columns = knobColumns(w), each = (w - 22 * (columns - 1)) / columns; int y = 0, column = 0, group = 0; const bool named = !knobs.empty() && knobs.front().group != knobs.back().group;
+    for (size_t i = 0; i < knobs.size(); i++) { if (knobs[i].group != group) { if (column) y += 84; column = 0; group = knobs[i].group; if (named) { visit(-group, juce::Rectangle<int>(0, y, w, 26)); y += 30; } } if (column == columns) { column = 0; y += 84; } visit((int) i, juce::Rectangle<int>(column * (each + 22), y, each, 84)); column++; }
+    return y + (column ? 84 : 0);
 }
 
 static constexpr int kNameWidth = 190, kVolumeWidth = 130;
@@ -125,7 +144,7 @@ int PartRow::buttonsWidth() { static const int w = [] { Press a("Mute"), b("Solo
 juce::Range<int> PartRow::laneSpan(int w) { return narrow(w) ? juce::Range<int>(0, w) : juce::Range<int>(kNameWidth + 14, w - buttonsWidth() - 14 - kVolumeWidth - 14); }
 int PartRow::heightFor(int w) const {
     int h = narrow(w) ? 10 + 64 + 6 + 64 + 6 + 40 + 10 : compact ? 7 + tall() + 7 : 10 + 72 + 10;
-    if (open) { const int inner = w - 28, columns = knobColumns(inner), lines = ((int) knobs.size() + columns - 1) / columns; h += 14 + lines * 84 + 14 + (settings ? 4 + settings->heightFor(inner) : 0) + (editor ? 16 + editor->heightFor(inner) : 0) + 6; }
+    if (open) { const int inner = w - 28; h += 14 + placeKnobs(inner, [](int, juce::Rectangle<int>) {}) + 14 + (settings ? 4 + settings->heightFor(inner) : 0) + (editor ? 16 + editor->heightFor(inner) : 0) + 6; }
     return h;
 }
 void PartRow::resized() {
@@ -137,8 +156,8 @@ void PartRow::resized() {
         auto top = r.removeFromTop(compact ? tall() : 72); const auto span = laneSpan(getWidth()); naming(top.withWidth(kNameWidth)); lane.setBounds(top.withX(span.getStart()).withWidth(span.getLength()).withSizeKeepingCentre(span.getLength(), tall())); auto v = top.withX(span.getEnd() + 14).withWidth(kVolumeWidth).withSizeKeepingCentre(kVolumeWidth, compact ? 48 : 56); volumeLabel = v.removeFromTop(18); volume.setBounds(v); place(top.withX(getWidth() - buttonsWidth()).withWidth(buttonsWidth()));
     }
     r.removeFromTop(edge); moreArea = {}; if (!open) return;
-    moreArea = r.withTrimmedBottom(6); r = moreArea.reduced(14); const int columns = knobColumns(r.getWidth()), each = (r.getWidth() - 22 * (columns - 1)) / columns, lines = ((int) knobs.size() + columns - 1) / columns; auto k = r.removeFromTop(lines * 84);
-    for (size_t i = 0; i < knobs.size(); i++) { knobs[i].place = { k.getX() + (int) i % columns * (each + 22), k.getY() + (int) i / columns * 84, each, 84 }; knobs[i].slider->setBounds(knobs[i].place.withTrimmedTop(22).withHeight(38)); }
+    moreArea = r.withTrimmedBottom(6); r = moreArea.reduced(14); headings.clear(); const auto at = r.getPosition();
+    r.removeFromTop(placeKnobs(r.getWidth(), [&](int i, juce::Rectangle<int> a) { a += at; if (i < 0) { headings.push_back({ i == -1 ? "Instrument" : "Effects", a }); return; } knobs[(size_t) i].place = a; knobs[(size_t) i].slider->setBounds(a.withTrimmedTop(22).withHeight(38)); }));
     if (settings) { r.removeFromTop(4); settings->setBounds(r.removeFromTop(settings->heightFor(r.getWidth()))); }
     if (editor) { r.removeFromTop(16); editor->setBounds(r.expanded(NoteEditor::margin, 0)); }
 }
@@ -148,6 +167,7 @@ void PartRow::paint(juce::Graphics& g) {
     g.setColour(c.dim); if (!sound.isVisible()) { g.setFont(lettering(14)); juce::String t = p->source().ownLevel ? "Stem" : p->isVoice() ? "Recorded vocals" : "Recording"; if (p->source().shift) t << ", moved"; if (!p->label.empty()) t = text(p->label); g.drawText(t, sound.getBounds(), juce::Justification::topLeft); }
     g.setFont(lettering(13)); g.drawText("Volume " + (p->volume == 0 ? juce::String("0 dB") : signedText(p->volume) + " dB"), volumeLabel, juce::Justification::centredLeft);
     if (!open) return; g.setColour(c.soft); g.fillRoundedRectangle(moreArea.toFloat(), 14);
+    g.setColour(c.ink); g.setFont(lettering(16, Weight::heavy)); for (auto& [t, a] : headings) g.drawText(t, a, juce::Justification::centredLeft);
     for (auto& k : knobs) { g.setColour(c.ink); g.setFont(lettering(15, Weight::strong)); g.drawText(k.name, k.place.withHeight(22), juce::Justification::centredLeft); g.setColour(c.dim); g.setFont(lettering(13)); const auto low = k.place.withTop(k.place.getY() + 58).withHeight(18); g.drawText(k.low, low, juce::Justification::centredLeft); g.drawText(k.high, low, juce::Justification::centredRight); }
 }
 

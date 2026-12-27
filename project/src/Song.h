@@ -1,6 +1,7 @@
 // What a song is: its parts, notes, sections and settings. Copies are cheap, because note lists are shared until changed.
 #pragma once
 #include "Mixer.h"
+#include "OwnSound.h"
 #include "Timing.h"
 
 #include <array>
@@ -19,6 +20,14 @@ bool roleFrom(const std::string& id, Role&);
 
 struct Style { const char* name; std::array<const char*, oldRoleCount> sounds; const char* soundFor(Role r) const { return sounds[(size_t) startFor(r).old]; } };      // voice is empty: styles leave voices alone
 const std::vector<Style>& styles();
+
+// Two sounds are not in the list of built-in ones: a part's own instrument or kit, made to resemble its stem. They are chosen like any other.
+inline constexpr const char *kOwnTone = "own-tone", *kOwnKit = "own-kit";
+inline bool isOwn(const std::string& sound) { return sound == kOwnTone || sound == kOwnKit; }
+// How a part plays its notes, whatever sound it has. follow: how closely its loudness and tone move along with the stem, 0 to 1. tuning: cents.
+struct Playing { double follow = 0, tuning = 0; ToneKnobs knobs; bool operator==(const Playing&) const = default; };
+// Its effects, besides tone, space and pump. echoSteps: time between echoes, in steps of a quarter of a beat.
+struct Effects { double drive = 0, low = 0, mid = 0, punch = 0, width = 0, echo = 0, echoSteps = 3; bool operator==(const Effects&) const = default; };
 
 // Where a part's sound comes from. A part can hold several, so replacements can be compared later on.
 struct Source {
@@ -45,6 +54,9 @@ struct Part {
     uint32_t colour = 0; std::string label; // the owner's own colour and note. 0: the role's colour
     bool spare = false;                     // holds the same music as other parts, so it does not count when the stems are added up
     Notes notes;                            // a recording can have notes too, if a note file came with it
+    Playing playing; Effects effects;
+    std::shared_ptr<const OwnTone> own;     // its own instrument, if it has one
+    std::string ownKit;                     // or the folder in the project that holds its own drums
     std::vector<Source> sources { Source {} }; int chosen = 0; std::vector<Pick> picks;       // picks: another version in some sections
 
     const Source& source() const { return sources[(size_t) chosen]; }
@@ -53,6 +65,9 @@ struct Part {
     bool isDrums() const { return role == Role::drums || role == Role::percussion; }
     bool isVoice() const { return role == Role::voice || role == Role::backing; }
     bool playsSounds() const { return notes && !isRecording(); }
+    int stem() const;                       // which of the sources is the stem it was made from, or -1
+    bool converted() const { return notes && stem() >= 0; }                                      // a stem whose notes the program has written down
+    const char* ownSound() const { return own ? kOwnTone : !ownKit.empty() ? kOwnKit : nullptr; }
     std::vector<int> used() const;          // every version that is heard somewhere, the chosen one first
     int sourceAt(int bar) const;
     void pick(int fromBar, int toBar, int source);          // plays this version in these bars only
@@ -73,7 +88,7 @@ struct Song {
     Timing timing; double seconds = 0;
     Key key; std::vector<Section> sections;
     bool guessedSpeed = false, guessedKey = false, guessedSections = false;                 // worked out from the sound, and not yet confirmed
-    enum { findSpeed = 1, findKey = 2, findSections = 4, findPlaces = 8, findAll = 15 }; int toFind = 0;       // what still has to be worked out. Places: whether the stems line up
+    enum { findSpeed = 1, findKey = 2, findSections = 4, findPlaces = 8, findAll = 15, findNotes = 16 }; int toFind = 0;     // what still has to be worked out. Places: whether the stems line up, only when asked. Notes: turning stems into notes and instruments
     std::vector<Part> parts;
     Source original; bool hasOriginal = false, matchOriginal = true;    // the original band, to compare with
     bool originalIsWhole = false;                                       // the original is the finished mix with its vocals, not only the band
@@ -88,7 +103,7 @@ struct Song {
     double step() const { return timing.step(); }           // seconds in a quarter-beat, at the main speed
     double bar() const { return timing.changes()[0].steps() * step(); }
     int bars() const { return std::max(1, timing.barAt(seconds - .001) + 1); }
-    bool hasStems() const;                                  // recordings that play at their own level
+    bool hasStems() const;                                  // parts that came as recordings with a level of their own, whatever plays them now
     bool hasRecordings() const;                             // any at all, the original included
     int nearestBar(double seconds) const;
     // Corrects where the bars are. Everything stays at its moment: notes keep sounding when they did, sections go to the nearest bar.
@@ -113,6 +128,7 @@ std::vector<Note> evenNotes(const std::vector<Note>&, const Timing&);
 std::vector<Note> sameMoments(const std::vector<Note>&, const Timing& from, const Timing& to);      // the same notes, counted along other bars
 // Notes sorted by start, each with its own hidden number so that chosen notes stay chosen after undo.
 Notes makeNotes(std::vector<Note>);
+bool sameNotes(const Notes&, const Notes&);       // whatever their hidden numbers are
 
 std::string cleanName(const std::string&);                  // safe as a file name on Windows
 std::string lower(std::string);

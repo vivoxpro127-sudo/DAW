@@ -26,7 +26,7 @@ const std::vector<Style>& styles() {
     return all;
 }
 
-static bool sameNotes(const Notes& a, const Notes& b) {
+bool sameNotes(const Notes& a, const Notes& b) {
     if (a == b) return true;
     if (!a || !b || a->size() != b->size()) return false;
     for (size_t i = 0; i < a->size(); i++) { const auto &x = (*a)[i], &y = (*b)[i]; if (x.start != y.start || x.length != y.length || x.pitch != y.pitch || x.strength != y.strength || x.word != y.word) return false; }
@@ -35,8 +35,9 @@ static bool sameNotes(const Notes& a, const Notes& b) {
 
 bool Part::operator==(const Part& o) const {
     return id == o.id && name == o.name && role == o.role && volume == o.volume && pump == o.pump && space == o.space && tone == o.tone && position == o.position && muted == o.muted && colour == o.colour && label == o.label && spare == o.spare
-        && sources == o.sources && chosen == o.chosen && picks == o.picks && sameNotes(notes, o.notes);
+        && playing == o.playing && effects == o.effects && ownKit == o.ownKit && (own == o.own || (own && o.own && *own == *o.own)) && sources == o.sources && chosen == o.chosen && picks == o.picks && sameNotes(notes, o.notes);
 }
+int Part::stem() const { for (int i = 0; i < (int) sources.size(); i++) if (sources[(size_t) i].kind == Source::Kind::recording && sources[(size_t) i].ownLevel) return i; return -1; }
 
 double Source::match() const { return kind == Kind::recording ? (ownLevel || !measured ? 0 : kPartLoudness - loudness) : ownLevel && measured ? loudness - kPartLoudness : 0; }
 
@@ -67,12 +68,12 @@ std::vector<Section> Song::shownSections() const {
 }
 int Song::sectionAt(double at) const { const auto s = shownSections(); int k = 0; for (size_t i = 0; i < s.size(); i++) if (at >= timing.secondsOfBar(s[i].bar) - .02) k = (int) i; return k; }
 bool Song::useAsOriginal(int part) {
-    Part* p = find(part); if (!p || !p->isRecording()) return false; Source q = p->source(); q.shift = 0; q.label.clear(); original = q; hasOriginal = originalIsWhole = true; originalLeftOut.clear(); matchOriginal = !q.ownLevel;
-    if (p->notes && !p->notes->empty()) p->muted = p->spare = true; else std::erase_if(parts, [&](auto& x) { return x.id == part; }); if (hasStems()) toFind |= findPlaces; return true;
+    Part* p = find(part); if (!p || p->stem() < 0) return false; Source q = p->isRecording() ? p->source() : p->sources[(size_t) p->stem()]; q.shift = 0; q.label.clear(); original = q; hasOriginal = originalIsWhole = true; originalLeftOut.clear(); matchOriginal = !q.ownLevel;
+    if (p->notes && !p->notes->empty() && !p->ownSound()) p->muted = p->spare = true; else std::erase_if(parts, [&](auto& x) { return x.id == part; }); return true;
 }
 std::string Song::dropDouble() {
-    if (!hasOriginal || !originalIsWhole || original.fingerprint.empty()) return {}; int stems = 0; for (auto& p : parts) stems += p.isRecording() && !p.spare; if (stems < 2) return {};
-    for (auto& p : parts) if (p.isRecording() && p.sources.size() == 1 && p.source().fingerprint == original.fingerprint) { const std::string name = p.name; const Source q = original; const bool match = matchOriginal; useAsOriginal(p.id); original = q; matchOriginal = match; return name; } return {};
+    if (!hasOriginal || !originalIsWhole || original.fingerprint.empty()) return {}; int stems = 0; for (auto& p : parts) stems += p.stem() >= 0 && !p.spare; if (stems < 2) return {};
+    for (auto& p : parts) if (p.stem() >= 0 && (p.sources.size() == 1 || p.ownSound()) && p.sources[(size_t) p.stem()].fingerprint == original.fingerprint) { const std::string name = p.name; const Source q = original; const bool match = matchOriginal; useAsOriginal(p.id); original = q; matchOriginal = match; return name; } return {};
 }
 Song Song::cut(double from, double to) const {
     Song c = *this; const double r = soundRate().perSecond; const auto first = (int64_t) roundHalfUp(from * r); const double begin = (double) first / r; c.seconds = std::min(to, seconds) - begin; c.builtIn.clear(); c.toFind = 0;
@@ -90,7 +91,7 @@ double Song::sectionStart(int i) const { const auto s = shownSections(); return 
 double Song::sectionEnd(int i) const { const auto s = shownSections(); return i + 1 < (int) s.size() ? std::min(seconds, timing.secondsOfBar(s[(size_t) i + 1].bar)) : seconds; }
 
 double Song::notesEnd() const { double e = 0; for (auto& p : parts) if (p.notes) for (auto& n : *p.notes) e = std::max(e, n.start + n.length); return timing.seconds(e); }
-bool Song::hasStems() const { return std::any_of(parts.begin(), parts.end(), [](auto& p) { return p.isRecording() && p.source().ownLevel; }); }
+bool Song::hasStems() const { return std::any_of(parts.begin(), parts.end(), [](auto& p) { return p.stem() >= 0; }); }
 bool Song::hasRecordings() const { return hasOriginal || std::any_of(parts.begin(), parts.end(), [](auto& p) { return std::any_of(p.sources.begin(), p.sources.end(), [](auto& q) { return q.kind == Source::Kind::recording; }); }); }
 int Song::nearestBar(double at) const { const int b = std::max(0, timing.barAt(at)); return at - timing.secondsOfBar(b) > timing.secondsOfBar(b + 1) - at ? b + 1 : b; }
 void Song::moveBars(const Timing& to) {

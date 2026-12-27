@@ -65,7 +65,7 @@ TEST("Note files: saved notes come back exactly, and never on the drum channel b
     const NoteFile f = readNoteFile(writeNoteFile(s)); CHECK(f.tracks.size() == 30); CHECK_NEAR(f.timing.bpm(), 131, 0); CHECK(f.sections == s.sections); CHECK(f.ignored.empty());
     for (size_t i = 0; i < f.tracks.size(); i++) {
         CHECK_SAME(f.tracks[i].name, s.parts[i].name); CHECK(f.tracks[i].drums == s.parts[i].isDrums()); const auto &a = f.tracks[i].notes, &b = *s.parts[i].notes; CHECK(a.size() == b.size());
-        for (size_t n = 0; n < a.size() && n < b.size(); n++) { CHECK_NEAR(a[n].start, b[n].start, .00005); CHECK_NEAR(a[n].length, b[n].length, .0001); CHECK_NEAR(a[n].pitch, b[n].pitch, 0); CHECK_NEAR(a[n].strength, b[n].strength, 0); CHECK_SAME(a[n].word, b[n].word); }
+        for (size_t n = 0; n < a.size() && n < b.size(); n++) { CHECK_NEAR(a[n].start, b[n].start, .0005); CHECK_NEAR(a[n].length, b[n].length, .001); CHECK_NEAR(a[n].pitch, b[n].pitch, 0); CHECK_NEAR(a[n].strength, b[n].strength, 0); CHECK_SAME(a[n].word, b[n].word); }
     }
     const Song again = songFrom(f); CHECK_NEAR(again.seconds, s.seconds, 0); CHECK_SAME(again.parts[1].source().sound, "bass-round"); CHECK_NEAR(again.parts[1].pump, 8, 0); CHECK_NEAR(again.parts[2].space, .18, 0);
     CHECK_SAME(messageOf([] { songFrom({}); }), "There are no notes in that MIDI file.");

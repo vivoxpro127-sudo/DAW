@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SongWorkbench VERSION 0.3.1 LANGUAGES C CXX)
+project(SongWorkbench VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,7 +24,7 @@ target_link_libraries(engine PUBLIC engine_options)
 
 # Songs, their files and folders, undo and saving. Like the engine, it knows nothing about screens or sound cards.
 file(GLOB PROJECT_SOURCES CONFIGURE_DEPENDS project/src/*.cpp project/src/*.h)
-add_library(songs STATIC ${PROJECT_SOURCES})
+add_library(songs STATIC ${PROJECT_SOURCES} project/thirdparty/basic-pitch/Numbers.cpp project/thirdparty/basic-pitch/Numbers.h)
 target_include_directories(songs PUBLIC project/src)
 target_link_libraries(songs PUBLIC engine)
 

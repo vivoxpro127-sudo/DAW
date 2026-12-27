@@ -4,15 +4,16 @@ Read this first. It lets a new session carry on without repeating the brief.
 
 ## What this is
 
-A standalone Windows 11 music program, replacing a web page called "Song workbench". Stems are loaded, then replaced part by part until every sound is calculated, with no recordings. Work goes in eight stages, and each one stops for the owner's approval.
+A standalone Windows 11 music program. **The goal since 27 December 2026 (the owner changed it):** stems go in, and the program turns them into notes, gives each one an instrument and effects, and plays the song with them. It began as a replacement for a web page called "Song workbench".
 
 ## Where we are
 
 - **Stage 1 (study and plan): approved** ("Approve with suggestions": every suggested default is now a decision).
 - **Stage 2 (move it over): approved** (26 December 2026). Version 0.2.0 did not start on the owner's Windows 11; 0.2.1 fixes that: the owner reports that it starts and plays on their computer (26 December 2026). It plays in sole-use mode through the BT-W6 dongle at 48,000, 40 ms delay. Not yet known: the results of the listening list. Results, known differences and what is unproven: `docs/stage-2/1-results.md`.
-- **Stage 3 (stems): built, now version 0.3.1, waiting for the owner's approval** (27 December 2026). 0.3.1 answers the owner's first report on 0.3.0: "I already loaded in the original mix", but the program had taken it for a stem or left it out. What it does, how well, and what is unproven: `docs/stage-3/1-results.md`.
-- **Next, when the owner sends things:** act on both listening lists; try the first real ZIPs from Suno and from the corrected notebook (nobody has seen the exact names, rates and bit depths of Suno's files yet).
-- **Then stage 4 (effects), after approval.** Presets and templates were promised for it. Give the plan first.
+- **Stage 3 (stems): version 0.3.1.** Its checks of the stems against the original mix were what the owner stopped: "We're getting lost in endless checks and validations. That is not the point of this."
+- **The new goal (27 December 2026).** The owner's words: "The goal should be to input the stems, which I've shown I can source from Google Colab notebook. Convert them into MIDI files and assign virtual instruments with virtual effects. I can hear for myself whether the result is acceptable. It's not necessary to validate that step. So I'm giving you complete authority to completely redesign this entire project if that's what it takes." And: "That's all I plan to drop into the program. The program has to do everything else, including convert to MIDI." So the eight stages no longer count.
+- **Version 0.4.0: built, sent to the owner** (27 December 2026). What it does, how well, and what is unfinished: `docs/version-0.4/1-results.md`.
+- **Next:** what the owner hears in their own song decides. Likely: several instruments out of one "other" stem, better notes in slow songs, the owner's own VST3 plug-ins, presets and templates, an installer, a user guide.
 
 What the owner said that shapes later work:
 
@@ -20,7 +21,9 @@ What the owner said that shapes later work:
   - The owner makes their own high-quality stems, so splitting inside the program is an optional extra at most: the best ready-made splitters work at 44,100 only, which clashes with the rate rule for 48,000 songs.
   - The owner's stems come from their own Colab notebook (python-audio-separator 0.49.2). It writes `stems/`, `analysis.json` and `warped/` (time-stretched copies, never used here). A corrected copy was made for them: a ZIP with `stems/`, maybe `stems finer/`, `analysis.json`, `original.wav` or `.flac`, and `notes.mid` if there is one. It has only been tested with a stand-in splitter. It is not in this repository.
   - Other songs come from Suno, up to 12 stems, sometimes with MIDI.
-  - **Notes must be worked out from the audio** (26 December 2026). Suno MIDI is only a bonus: not every song comes from Suno, and the owner gets 20 downloads a month there. So stage 5's note detection has to work without any MIDI, and must be able to save what it finds as a MIDI file.
+  - **Notes must be worked out from the audio** (26 December 2026). Suno MIDI is only a bonus: not every song comes from Suno, and the owner gets 20 downloads a month there. So finding notes has to work without any MIDI (it does since 0.4.0).
+  - The notebook writes `out/<title>/stems/` with `vocals.wav`, `drums.wav`, `bass.wav`, `other.wav` and `instrumental.wav`, and does nothing with MIDI. Exactly these files get dropped. The program ignores `instrumental.wav` when the others are there.
+  - No go-ahead is needed for each step any more, but keep telling cost and licence of outside parts, and say plainly what is unfinished.
 
 ## Rules that must never be broken
 
@@ -42,6 +45,7 @@ What the owner said that shapes later work:
 | `docs/stage-1/3-design-and-risks.md` | Design, risks, licences, questions |
 | `docs/stage-2/1-results.md` | What stage 2 delivers, how close it is, what is unproven, listening list |
 | `docs/stage-3/1-results.md` | The same for stage 3 |
+| `docs/version-0.4/1-results.md` | What 0.4.0 does, how well, and what is unfinished |
 | `docs/build-and-run.md` | Steps for the owner to run or build it |
 
 ## Decisions
@@ -62,6 +66,8 @@ All approved by the owner with "Approve with suggestions". The faults are descri
 | S3 to S11 | Fixed as suggested, except S8 (random stream) and S11 (note preview at a fixed level), which are copied |
 | C1 to C9, F1 to F11 | Fixed as suggested |
 | Still to come | Light/dark switch, copy and paste, select all in the note editor |
+| Vocals | Stay a recording. Their melody is written down as notes, as an extra |
+| Outside note model | Basic Pitch by Spotify, Apache 2.0, free. MuScriptor was not used: not for commercial use, locked, and it works at 16,000 only |
 | Songs made of stems | Stems are played untouched. Whole-song compressors and even loudness start off, so the parts add up to exactly their sum |
 
 The owner's computer: Windows 11 laptop, Intel N150 (a low-power processor), 16 GB memory, built-in Intel graphics. Keep every later stage light on the processor. Sound: Realtek High Definition Audio built in, but the owner listens only through Bluetooth headphones (aptX Lossless) on a Creative BT-W6 USB dongle. The program cannot see the Bluetooth link, which may compress the sound or change its rate, and adds delay.
@@ -73,7 +79,7 @@ Still wanted from the owner: both listening lists, and a ZIP of a real song.
 | Folder | Contents |
 |---|---|
 | `engine/` | The sound: instruments, effects, mixer, WAV, ZIP. No screen, no JUCE |
-| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). Dropped files (`Intake` names them, `Import` makes the song). Listening (`Detect` finds beats, `Ear` the rest). No JUCE |
+| `project/` | Songs, note files, song files, project folders, undo, automatic saving, playing (`Desk`), saving (`Export`). Dropped files (`Intake` names them, `Import` makes the song). Listening (`Detect` finds beats, `Ear` the rest). **Stems to notes and instruments:** `Convert` runs it all; `NoteModel` and `NoteFinder` find notes, `DrumFinder` drums, `Attack` exact moments, `Learn` makes instruments and kits, `Taught` holds what was taught. No JUCE |
 | `app/` | The window and the sound card, with JUCE 9.0.7. `Session` joins the song, the sound and the files; `SoundOutput` is the only code that touches a sound card. `Timeline` draws ruler and waveforms, `SongPanels` holds the panels for speed, sections and checks, `Boxes` the windows for opening and saving |
 | `tests/`, `tools/test.sh` | Automatic tests. `tests/screen/` presses the real buttons of the real screen, without a sound card (`screen_tests`, `--list`, `--pictures <folder>`). `tools/reference/` makes the browser and Node references |
 | `tools/rate-rule.cmake` | Stops the build if a banned, rate-changing piece is used |
@@ -130,6 +136,19 @@ For whoever writes the code. Measured with the original page in Chromium 159.
 - Song files carry the whole project under `workbench.project`. If the web page's own fields were changed since, those win.
 - Projects are version 2. Version 1 (0.2.1) opens, and Highlighter then saves the very same samples as 0.2.1 did.
 - In JUCE, an edit that rebuilds the rows must wait until the click that caused it is over (`callAsync` with a `SafePointer`), or the program crashes. `juce::String (x, 0)` prints all decimals.
+
+## Technical facts found for version 0.4
+
+- **The rate rule holds.** Basic Pitch normally wants 22,050. Here its input picture is worked out directly at the song's own rate (`NoteModel`), so no sound is ever converted. Its numbers are in `project/thirdparty/basic-pitch`, made by `tools/make-note-model.py`.
+- **Notes.** The model proposes far too many notes. `NoteFinder` gives each one 31 clues, and small decision trees choose, twice: the second time they also see which neighbours were chosen. Taught with invented music only (`tools/teaching`).
+- **Drums.** A small network finds hits. Rules after it matter as much: of two alike drums at one moment only the surer one counts; hats that a kick or snare seems to hold are checked against hats that sound alone; hats that come in two lengths become closed and open.
+- **Instruments.** `OwnTone` holds the strength of 28 overtones at 9 moments, plus 14 values for the instrument's body, all calculated anew for each note at the song's rate. `fitTone` in `Learn` fits all notes of a stem at once. `OwnKit` holds single drum hits, unmixed from each other by least squares, played at their own pitch only.
+- **Following the stem.** `Course` keeps how loud a stem is in 26 ranges of tones over time; `follow` moves the instrument towards it (0.6 for tones, 0 for drums).
+- **Parts.** A part keeps its stem as one of its `sources`. `Part::stem()` says which, `converted()` whether notes were made from it, `ownSound()` which made instrument it has. "Hear the stems" plays `asBareStem`.
+- **Unfinished work goes on.** `Song::findNotes` is saved in the project, so closing the program half way does no harm. `takeIn` puts the result into a song that was edited meanwhile.
+- **Effects** at rest change nothing, bit for bit. Playing equals saving, so no effect may move by itself: Width first had a slow wobble, which depended on when you pressed Play.
+- MIDI files use 4,800 ticks per beat. 24,000 made long songs look damaged to some programs.
+- The made drum kits are WAV files in `Instruments/` inside the project folder, and go along when a project is packed. Projects are version 3; versions 1 and 2 open.
 
 ## Trying the Windows program on Linux
 

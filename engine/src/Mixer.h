@@ -19,6 +19,7 @@ namespace wb {
 struct StripSettings {
     double volume = 0;              // dB, including any loudness matching
     double tone = 0, space = 0, pump = 0, position = 0;
+    double drive = 0, low = 0, mid = 0, punch = 0, width = 0, echo = 0, echoSeconds = .375;     // the other effects of a part, see Block.h
     bool heard = true;
     bool upsideDown = false;        // subtracts the part instead of adding it, to hear what is missing
 };
